@@ -12,10 +12,8 @@ import {
 } from '../lib/listSearch'
 import {
   CASHFLOW_LABEL,
-  type BudgetGroup,
   type BucketWithBalance,
 } from '../lib/types'
-import { BudgetGroupBadge } from './BudgetGroupBadge'
 import { SearchField } from './SearchField'
 
 /** null = Main Account (checking / available money). */
@@ -35,18 +33,6 @@ interface BucketPickerProps {
   onChange: (next: BucketSelection) => void
   allowCashflow?: boolean
   highlighted?: boolean
-  /** Settings Monthly Estimates: show Needs / Wants on sinking funds. */
-  showBudgetGroup?: boolean
-}
-
-function sinkingBudgetGroup(
-  bucket: BucketWithBalance | undefined,
-): BudgetGroup | null {
-  if (!bucket || bucket.kind !== 'sinking') return null
-  if (bucket.budget_group === 'needs' || bucket.budget_group === 'wants') {
-    return bucket.budget_group
-  }
-  return null
 }
 
 export function BucketPicker({
@@ -60,7 +46,6 @@ export function BucketPicker({
   onChange,
   allowCashflow = true,
   highlighted = false,
-  showBudgetGroup = false,
 }: BucketPickerProps) {
   const listId = useId()
   const rootRef = useRef<HTMLDivElement>(null)
@@ -82,9 +67,6 @@ export function BucketPicker({
 
   const selected =
     value && value.length > 0 ? byId.get(value) : undefined
-  const selectedGroup = showBudgetGroup
-    ? sinkingBudgetGroup(selected)
-    : null
   const selectedParent =
     selected?.parent_id ? byId.get(selected.parent_id) : undefined
 
@@ -141,11 +123,6 @@ export function BucketPicker({
           >
             {displayLabel()}
           </span>
-          {selectedGroup ? (
-            <span className="mt-0.5 inline-block">
-              <BudgetGroupBadge group={selectedGroup} />
-            </span>
-          ) : null}
         </span>
         <span className="shrink-0 text-neutral-400">{open ? '▴' : '▾'}</span>
       </button>
@@ -184,9 +161,6 @@ export function BucketPicker({
             </li>
           )}
           {filteredOptions.map((b) => {
-            const optionGroup = showBudgetGroup
-              ? sinkingBudgetGroup(b)
-              : null
             const parent = b.parent_id ? byId.get(b.parent_id) : undefined
             return (
               <li key={b.id}>
@@ -215,9 +189,6 @@ export function BucketPicker({
                       b.name
                     )}
                   </span>
-                  {optionGroup ? (
-                    <BudgetGroupBadge group={optionGroup} />
-                  ) : null}
                 </button>
               </li>
             )

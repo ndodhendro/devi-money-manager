@@ -15,17 +15,17 @@ export function amountsFromPercents(
   if (remaining <= 0) return { ...ZERO_CLOSE_ALLOC }
   const ef = Math.round((remaining * pct.ef) / 100)
   const investment = Math.round((remaining * pct.investment) / 100)
-  const buffer = Math.round((remaining * pct.buffer) / 100)
-  let guiltFree = remaining - ef - investment - buffer
-  if (guiltFree < 0) {
+  let unplanned = remaining - ef - investment
+  if (unplanned < 0) {
+    const nextInvestment = Math.max(0, investment + unplanned)
     return {
       ef,
-      investment,
-      buffer: buffer + guiltFree,
-      guiltFree: 0,
+      investment: nextInvestment,
+      buffer: 0,
+      guiltFree: Math.max(0, remaining - ef - nextInvestment),
     }
   }
-  return { ef, investment, buffer, guiltFree }
+  return { ef, investment, buffer: 0, guiltFree: unplanned }
 }
 
 export function percentsFromAmounts(
@@ -36,7 +36,7 @@ export function percentsFromAmounts(
   return {
     ef: Math.round((amounts.ef * 100) / remaining),
     investment: Math.round((amounts.investment * 100) / remaining),
-    buffer: Math.round((amounts.buffer * 100) / remaining),
+    buffer: 0,
     guiltFree: Math.round((amounts.guiltFree * 100) / remaining),
   }
 }
@@ -77,9 +77,8 @@ export function FourWayAllocationFields({
 
   const fields: { key: keyof MonthCloseAllocation; label: string }[] = [
     { key: 'ef', label: 'Emergency Fund' },
-    { key: 'investment', label: 'Investment Transit' },
-    { key: 'buffer', label: 'Buffer' },
-    { key: 'guiltFree', label: 'Guilt-Free Fund' },
+    { key: 'investment', label: 'Investment' },
+    { key: 'guiltFree', label: 'Unplanned' },
   ]
 
   return (

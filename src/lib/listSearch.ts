@@ -4,10 +4,8 @@ import {
   type HistoryPlanKind,
 } from './freeGuiltyProgress'
 import { formatNumber, formatRupiah, noteOrDefault } from './format'
-import { budgetGroupOfTx } from './moneyPlan'
 import {
   BUCKET_KIND_LABELS,
-  BUDGET_GROUP_LABELS,
   CIRCLE_LABELS,
   FUNDED_FROM_BONUS_LABEL,
   MISSED_TRANSFER_LABEL,
@@ -17,10 +15,8 @@ import {
   categoryDisplayParts,
   formatTransferLabel,
   formatTransferToLabel,
-  isBudgetGroup,
   isCircle,
   isOwner,
-  type BudgetGroup,
   type BucketKind,
   type TransactionWithCategory,
 } from './types'
@@ -75,40 +71,7 @@ function amountSearchParts(amount: number): Array<string | number> {
   return [rounded, formatNumber(rounded), formatRupiah(rounded)]
 }
 
-/** Visible Needs / Wants tag plus the stored key (`needs` / `wants`). */
-export function budgetGroupSearchParts(
-  group: BudgetGroup | null | undefined,
-): string[] {
-  if (group !== 'needs' && group !== 'wants') return []
-  return [group, BUDGET_GROUP_LABELS[group]]
-}
-
-/**
- * Needs / Wants badge on History rows: expense inherit, transfer into EF
- * (Emergency shows as Needs, same as Monthly Estimates), or destination
- * sinking fund on transfers (`transfer needs` / `transfer wants`).
- */
-export function historyBudgetGroupOfTx(
-  tx: TransactionWithCategory,
-): BudgetGroup | null {
-  if (tx.type === 'expense') return budgetGroupOfTx(tx)
-  if (tx.type === 'transfer' && tx.to_bucket?.kind === 'emergency') {
-    return 'needs'
-  }
-  if (
-    tx.type === 'transfer' &&
-    tx.to_bucket?.kind === 'sinking' &&
-    isBudgetGroup(tx.to_bucket.budget_group)
-  ) {
-    return tx.to_bucket.budget_group
-  }
-  return null
-}
-
-/**
- * Expand a plan tag so typing "needs" / "wants" matches the badge users see
- * (Emergency / Investment rows show as Needs).
- */
+/** Expand Emergency / Investment tags for search. */
 export function planTagSearchParts(
   planTag: string | null | undefined,
 ): string[] {
@@ -117,33 +80,20 @@ export function planTagSearchParts(
   if (!raw) return []
   const lower = raw.toLowerCase()
   const parts = new Set<string>([raw, lower])
-  if (lower === 'wants') {
-    parts.add(BUDGET_GROUP_LABELS.wants)
-  } else if (lower === 'needs') {
-    parts.add(BUDGET_GROUP_LABELS.needs)
-  } else if (lower === 'emergency') {
+  if (lower === 'emergency') {
     parts.add(BUCKET_KIND_LABELS.emergency)
-    parts.add(BUDGET_GROUP_LABELS.needs)
-    parts.add('needs')
   } else if (lower === 'investment' || lower === 'investment transit') {
     parts.add('Investment')
     parts.add('Investment Transit')
-    parts.add(BUDGET_GROUP_LABELS.needs)
-    parts.add('needs')
   }
   return [...parts]
 }
 
 export function matchesCategorySearch(
   query: string,
-  cat: { name: string; budget_group?: BudgetGroup | null },
-  inheritedGroup?: BudgetGroup | null,
+  cat: { name: string },
 ): boolean {
-  return matchesSearchText(
-    query,
-    cat.name,
-    ...budgetGroupSearchParts(cat.budget_group ?? inheritedGroup ?? null),
-  )
+  return matchesSearchText(query, cat.name)
 }
 
 export function matchesBucketSearch(
@@ -151,7 +101,6 @@ export function matchesBucketSearch(
   bucket: {
     name: string
     kind: string
-    budget_group?: BudgetGroup | null
   },
   extras?: {
     parentName?: string | null
@@ -177,7 +126,6 @@ export function matchesBucketSearch(
       : undefined,
     extras?.missedTransfer ? MISSED_TRANSFER_LABEL : undefined,
     ...(extras?.paceStatus ? sinkingPaceSearchParts(extras.paceStatus) : []),
-    ...budgetGroupSearchParts(bucket.budget_group),
   )
 }
 
@@ -261,7 +209,6 @@ export function matchesTransactionSearch(
     owner,
     circle,
     tx.occurred_on,
-    ...budgetGroupSearchParts(historyBudgetGroupOfTx(tx)),
     ...amountSearchParts(tx.amount),
     ...sinkingFundSearchParts(isSinkingFundTransaction(tx, extras)),
   ]

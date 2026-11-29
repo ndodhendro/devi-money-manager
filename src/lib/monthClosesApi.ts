@@ -88,20 +88,23 @@ function mapClose(row: Record<string, unknown>): MonthClose {
     guilt_free_to_guilt_free: wantsGf,
     opening_buffer_next: num(row, 'opening_buffer_next'),
     opening_guilt_free_next: num(row, 'opening_guilt_free_next'),
+    close_model: row.close_model === 'v2' ? 'v2' : null,
+    opening_unplanned_next: num(row, 'opening_unplanned_next'),
     closed_at: String(row.closed_at),
     reopened_at: row.reopened_at == null ? null : String(row.reopened_at),
   }
 }
 
-export async function fetchMonthClose(
+async function fetchMonthCloseRow(
   yearMonth: string,
+  includeReopened: boolean,
 ): Promise<MonthClose | null> {
-  const { data, error } = await supabase
+  let query = supabase
     .from('month_closes')
     .select('*')
     .eq('year_month', yearMonth)
-    .is('reopened_at', null)
-    .maybeSingle()
+  if (!includeReopened) query = query.is('reopened_at', null)
+  const { data, error } = await query.maybeSingle()
 
   if (error) {
     if (isMissingMonthClosesSchema(error.message)) return null
@@ -109,6 +112,12 @@ export async function fetchMonthClose(
   }
   if (!data) return null
   return mapClose(data as Record<string, unknown>)
+}
+
+export async function fetchMonthClose(
+  yearMonth: string,
+): Promise<MonthClose | null> {
+  return fetchMonthCloseRow(yearMonth, false)
 }
 
 export async function fetchAllMonthCloses(): Promise<MonthClose[]> {
@@ -139,6 +148,20 @@ export async function hasAnyMonthClose(): Promise<boolean> {
 export async function isMonthClosed(yearMonth: string): Promise<boolean> {
   const row = await fetchMonthClose(yearMonth)
   return row != null
+}
+
+/** True when any later month is still closed (undo is unavailable). */
+export async function hasClosedMonthAfter(yearMonth: string): Promise<boolean> {
+  const { count, error } = await supabase
+    .from('month_closes')
+    .select('id', { count: 'exact', head: true })
+    .gt('year_month', yearMonth)
+    .is('reopened_at', null)
+  if (error) {
+    if (isMissingMonthClosesSchema(error.message)) return false
+    throw error
+  }
+  return (count ?? 0) > 0
 }
 
 /** Opening Buffer / Guilt-Free carry into `yearMonth` from the prior close. */
@@ -173,73 +196,64 @@ export function allocationTotals(alloc: MonthCloseAllocation): number {
 export async function saveMonthClose(input: {
   yearMonth: string
   income: number
-  plannedNeeds: number
-  plannedWants: number
-  bufferAllowance: number
-  bufferUsed: number
-  bufferRemaining: number
-  guiltFreeAllowance: number
-  guiltFreeUsed: number
-  guiltFreeRemaining: number
-  plannedNeedsRemaining: number
-  plannedWantsRemaining: number
-  needsSideRemaining: number
-  wantsSideRemaining: number
-  needsSideAllocation: MonthCloseAllocation
-  wantsSideAllocation: MonthCloseAllocation
+  plannedAllowance: number
+  plannedUsed: number
+  plannedRemaining: number
+  unplannedAllowance: number
+  unplannedUsed: number
+  unplannedRemaining: number
+  leftover: number
+  allocation: MonthCloseAllocation
 }): Promise<MonthClose> {
-  const needsSum = allocationSum(input.needsSideAllocation)
-  const wantsSum = allocationSum(input.wantsSideAllocation)
-  if (needsSum !== Math.round(input.needsSideRemaining)) {
-    throw new Error('Needs Side allocation must total 100% of remaining')
+  const allocSum = allocationSum(input.allocation)
+  const leftover = Math.round(input.leftover)
+  if (leftover > 0 && allocSum !== leftover) {
+    throw new Error('Allocation must total 100% of the leftover')
   }
-  if (wantsSum !== Math.round(input.wantsSideRemaining)) {
-    throw new Error('Wants Side allocation must total 100% of remaining')
+  if (leftover === 0 && allocSum !== 0) {
+    throw new Error('Allocation must total 100% of the leftover')
   }
 
-  const n = input.needsSideAllocation
-  const w = input.wantsSideAllocation
-  const opening_buffer_next = Math.round(n.buffer) + Math.round(w.buffer)
-  const opening_guilt_free_next =
-    Math.round(n.guiltFree) + Math.round(w.guiltFree)
-
+  const a = input.allocation
+  const unplannedCarry = Math.round(a.guiltFree)
   const row = {
     year_month: input.yearMonth,
     income: input.income,
-    planned_needs: input.plannedNeeds,
-    planned_wants: input.plannedWants,
-    buffer_allowance: input.bufferAllowance,
-    buffer_used: input.bufferUsed,
-    buffer_remaining: input.bufferRemaining,
-    guilt_free_allowance: input.guiltFreeAllowance,
-    guilt_free_used: input.guiltFreeUsed,
-    guilt_free_remaining: input.guiltFreeRemaining,
-    planned_needs_remaining: input.plannedNeedsRemaining,
-    planned_wants_remaining: input.plannedWantsRemaining,
-    needs_side_to_ef: n.ef,
-    needs_side_to_investment: n.investment,
-    needs_side_to_buffer: n.buffer,
-    needs_side_to_guilt_free: n.guiltFree,
-    wants_side_to_ef: w.ef,
-    wants_side_to_investment: w.investment,
-    wants_side_to_buffer: w.buffer,
-    wants_side_to_guilt_free: w.guiltFree,
-    // Legacy mirror
-    buffer_to_ef: n.ef,
-    buffer_to_investment: n.investment,
-    buffer_to_buffer: n.buffer,
-    buffer_to_guilt_free: n.guiltFree,
-    guilt_free_to_ef: w.ef,
-    guilt_free_to_investment: w.investment,
-    guilt_free_to_buffer: w.buffer,
-    guilt_free_to_guilt_free: w.guiltFree,
-    opening_buffer_next,
-    opening_guilt_free_next,
+    planned_needs: input.plannedAllowance,
+    planned_wants: 0,
+    buffer_allowance: 0,
+    buffer_used: 0,
+    buffer_remaining: 0,
+    guilt_free_allowance: input.unplannedAllowance,
+    guilt_free_used: input.unplannedUsed,
+    guilt_free_remaining: input.unplannedRemaining,
+    planned_needs_remaining: input.plannedRemaining,
+    planned_wants_remaining: 0,
+    needs_side_to_ef: 0,
+    needs_side_to_investment: 0,
+    needs_side_to_buffer: 0,
+    needs_side_to_guilt_free: 0,
+    wants_side_to_ef: Math.round(a.ef),
+    wants_side_to_investment: Math.round(a.investment),
+    wants_side_to_buffer: 0,
+    wants_side_to_guilt_free: unplannedCarry,
+    buffer_to_ef: 0,
+    buffer_to_investment: 0,
+    buffer_to_buffer: 0,
+    buffer_to_guilt_free: 0,
+    guilt_free_to_ef: Math.round(a.ef),
+    guilt_free_to_investment: Math.round(a.investment),
+    guilt_free_to_buffer: 0,
+    guilt_free_to_guilt_free: unplannedCarry,
+    opening_buffer_next: 0,
+    opening_guilt_free_next: unplannedCarry,
+    close_model: 'v2',
+    opening_unplanned_next: unplannedCarry,
     closed_at: new Date().toISOString(),
     reopened_at: null,
   }
 
-  const existing = await fetchMonthClose(input.yearMonth)
+  const existing = await fetchMonthCloseRow(input.yearMonth, true)
   if (existing) {
     const { data, error } = await supabase
       .from('month_closes')
@@ -264,4 +278,18 @@ export async function saveMonthClose(input: {
     throw error
   }
   return mapClose(data as Record<string, unknown>)
+}
+
+/** Mark a close reopened. Caller deletes the Close Month transfer rows first. */
+export async function markMonthReopened(yearMonth: string): Promise<void> {
+  const existing = await fetchMonthClose(yearMonth)
+  if (!existing) throw new Error('Month is not closed')
+  const { error } = await supabase
+    .from('month_closes')
+    .update({ reopened_at: new Date().toISOString() })
+    .eq('id', existing.id)
+  if (error) {
+    if (isMissingMonthClosesSchema(error.message)) throw migrateHint()
+    throw error
+  }
 }

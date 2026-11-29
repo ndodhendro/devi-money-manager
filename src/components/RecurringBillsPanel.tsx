@@ -54,16 +54,12 @@ import {
   type RecurringIntervalUnit,
 } from '../lib/recurringBillsApi'
 import {
-  budgetGroupOfCategory,
-  estimatePlanBadgeGroup,
   estimatePlanTag,
   sumEstimateTotalsByType,
 } from '../lib/freeWants'
 import { resolveExpenseFromBucketId, sinkingLinkedCategoryIds } from '../lib/bucketsApi'
 import {
   TRANSFER_TYPE_ICON,
-  isBudgetGroup,
-  type BudgetGroup,
   type Circle,
   type Owner,
   type TransactionType,
@@ -72,7 +68,6 @@ import {
   BucketPicker,
   type BucketSelection,
 } from './BucketPicker'
-import { BudgetGroupToggle } from './BudgetGroupToggle'
 import { CategoryPicker } from './CategoryPicker'
 import { CirclePicker } from './CirclePicker'
 import { DatePickerField } from './DatePickerField'
@@ -177,7 +172,6 @@ export function RecurringBillsPanel({
   const [note, setNote] = useState('')
   const [amountDigits, setAmountDigits] = useState('')
   const [categoryId, setCategoryId] = useState<string | null>(null)
-  const [budgetGroup, setBudgetGroup] = useState<BudgetGroup | null>(null)
   const [fromBucket, setFromBucket] = useState<BucketSelection | undefined>(
     undefined,
   )
@@ -482,16 +476,6 @@ export function RecurringBillsPanel({
     if (!byId.has(categoryId)) setCategoryId(null)
   }, [type, catsLoading, byId, categoryId])
 
-  useEffect(() => {
-    if (type !== 'expense') {
-      if (budgetGroup) setBudgetGroup(null)
-      return
-    }
-    if (!categoryId || budgetGroup) return
-    const next = budgetGroupOfCategory(categoryId, allById)
-    if (next) setBudgetGroup(next)
-  }, [type, categoryId, allById, budgetGroup])
-
   function closePickers() {
     setOwnerOpen(false)
     setCircleOpen(false)
@@ -613,7 +597,6 @@ export function RecurringBillsPanel({
   function handleTypeChange(next: TransactionType) {
     setType(next)
     setCategoryId(null)
-    setBudgetGroup(null)
     closePickers()
     if (next === 'transfer') {
       setFromBucket(null)
@@ -635,7 +618,6 @@ export function RecurringBillsPanel({
     setNote('')
     setAmountDigits('')
     setCategoryId(null)
-    setBudgetGroup(null)
     setFromBucket(undefined)
     setToBucket(undefined)
     setCircle(null)
@@ -686,23 +668,16 @@ export function RecurringBillsPanel({
 
     if (bill.type === 'transfer') {
       setCategoryId(null)
-      setBudgetGroup(null)
       setCircle(bill.circle ?? getStoredCircle())
       setFromBucket(bill.from_bucket_id)
       setToBucket(bill.to_bucket_id)
     } else if (bill.type === 'income') {
       setCategoryId(bill.category_id)
-      setBudgetGroup(null)
       setCircle('hd_family')
       setFromBucket(undefined)
       setToBucket(undefined)
     } else {
       setCategoryId(bill.category_id)
-      setBudgetGroup(
-        isBudgetGroup(bill.budget_group)
-          ? bill.budget_group
-          : (budgetGroupOfCategory(bill.category_id, allById) ?? 'needs'),
-      )
       setCircle(bill.circle ?? getStoredCircle())
       setFromBucket(undefined)
       setToBucket(undefined)
@@ -838,7 +813,6 @@ export function RecurringBillsPanel({
               category_id: null,
               from_bucket_id: fromBucket ?? null,
               to_bucket_id: toBucket ?? null,
-              budget_group: null,
               circle: resolvedCircle,
               owner,
               icon: resolveIcon(),
@@ -851,8 +825,6 @@ export function RecurringBillsPanel({
               category_id: categoryId!,
               from_bucket_id: null,
               to_bucket_id: null,
-              budget_group:
-                type === 'expense' ? (budgetGroup ?? 'needs') : null,
               circle: resolvedCircle,
               owner,
               icon: resolveIcon(),
@@ -935,7 +907,6 @@ export function RecurringBillsPanel({
       category_id: type === 'transfer' ? null : categoryId,
       from_bucket_id: type === 'transfer' ? (fromBucket ?? null) : null,
       to_bucket_id: type === 'transfer' ? (toBucket ?? null) : null,
-      budget_group: type === 'expense' ? (budgetGroup ?? 'needs') : null,
       circle: resolvedCircle,
       owner,
       icon: resolveIcon(),
@@ -997,7 +968,6 @@ export function RecurringBillsPanel({
               ? (patch.from_bucket_id ?? null)
               : resolveExpenseFromBucketId(patch.category_id ?? null, buckets),
           to_bucket_id: patch.to_bucket_id ?? null,
-          budget_group: patch.budget_group ?? null,
         },
         { name: patch.name?.trim() || noteOrDefault(note), type: nextType },
       )
@@ -1139,7 +1109,6 @@ export function RecurringBillsPanel({
             category_id: null,
             from_bucket_id: null,
             to_bucket_id: null,
-            budget_group: null,
             circle: 'hd_family',
             owner: 'suami',
             due_day: Number(startsOn.slice(8, 10)) || dueDay,
@@ -1259,12 +1228,6 @@ export function RecurringBillsPanel({
                             allById,
                             bucketsById,
                           )
-                          const planTag = estimatePlanTag(
-                            bill,
-                            allById,
-                            bucketsById,
-                          )
-                          const budgetGroup = estimatePlanBadgeGroup(planTag)
                           const isHighlighted = highlightId === bill.id
                           return (
                             <SwipeDeleteRow
@@ -1295,7 +1258,6 @@ export function RecurringBillsPanel({
                                   bill.id,
                                 )}
                                 thisMonthYearMonth={settingsThisMonthYm}
-                                budgetGroup={budgetGroup}
                                 linkedToSinkingFund={
                                   display.isTransfer
                                     ? Boolean(
@@ -1523,7 +1485,6 @@ export function RecurringBillsPanel({
                     focusNoteField()
                   }}
                   highlighted={toOpen}
-                  showBudgetGroup
                 />
               </>
             )
@@ -1567,23 +1528,13 @@ export function RecurringBillsPanel({
                     }}
                     onSelect={(id) => {
                       setCategoryId(id)
-                      setBudgetGroup(
-                        budgetGroupOfCategory(id, byId) ?? 'needs',
-                      )
                       setCategoryOpen(false)
                       focusNoteField()
                     }}
                     transactionType={type}
                     onCategoriesChanged={reload}
                     highlighted={categoryOpen}
-                    showBudgetGroup={false}
                   />
-                  {!isIncome && categoryId && budgetGroup ? (
-                    <BudgetGroupToggle
-                      value={budgetGroup}
-                      onChange={setBudgetGroup}
-                    />
-                  ) : null}
                 </>
               )}
             </>

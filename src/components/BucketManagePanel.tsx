@@ -24,7 +24,7 @@ import {
   getCollapseOpen,
   setCollapseOpen,
 } from '../lib/collapseState'
-import { plannedNeedsCeiling } from '../lib/freeWants'
+import { plannedCeiling } from '../lib/freeWants'
 import { FormattedAmountInput } from './FormattedAmountInput'
 import { formatNumber, formatRupiah } from '../lib/format'
 import { emergencyFundTarget } from '../lib/moneyPlan'
@@ -42,7 +42,6 @@ import {
   type BucketWithBalance,
   type SinkingFundingSource,
 } from '../lib/types'
-import { BudgetGroupBadge } from './BudgetGroupBadge'
 import { CategoryPicker } from './CategoryPicker'
 import { FundedFromBonusLabel } from './FundedFromBonusLabel'
 import { FundedFromBonusTotals } from './FundedFromBonusTotals'
@@ -291,7 +290,7 @@ export function BucketManagePanel({
   const viewYm = monthCursorKey(currentMonthCursor())
   const plannedNeeds = useMemo(
     () =>
-      plannedNeedsCeiling({
+      plannedCeiling({
         bills,
         categoriesById,
         bucketsById,
@@ -328,14 +327,6 @@ export function BucketManagePanel({
   const selectedCategory = categoryId
     ? categoriesById.get(categoryId) ?? null
     : null
-  const selectedBudgetGroup =
-    selectedCategory?.budget_group === 'needs' ||
-    selectedCategory?.budget_group === 'wants'
-      ? selectedCategory.budget_group
-      : linkedCategory?.budget_group === 'needs' ||
-          linkedCategory?.budget_group === 'wants'
-        ? linkedCategory.budget_group
-        : null
 
   useEffect(() => {
     if (!isEditingEmergency) return
@@ -874,19 +865,11 @@ export function BucketManagePanel({
                   onSelect={handleCategorySelect}
                   transactionType="expense"
                   onCategoriesChanged={() => void reloadCategories()}
-                  showBudgetGroup
                 />
-                {selectedBudgetGroup ? (
-                  <p className="mt-1 text-[11px] text-neutral-400">
-                    Needs or Wants comes from the subcategory (
-                    {selectedBudgetGroup === 'wants' ? 'Wants' : 'Needs'}).
-                  </p>
-                ) : (
-                  <p className="mt-1 text-[11px] text-neutral-400">
-                    Pick a subcategory. Parent category becomes the bank
-                    mirror automatically.
-                  </p>
-                )}
+                <p className="mt-1 text-[11px] text-neutral-400">
+                  Pick a subcategory. Parent category becomes the bank
+                  mirror automatically.
+                </p>
               </div>
             ) : isCategoryLinkedSinking ? (
               canEditLinkedSubcategory ? (
@@ -900,21 +883,7 @@ export function BucketManagePanel({
                     onSelect={handleCategorySelect}
                     transactionType="expense"
                     onCategoriesChanged={() => void reloadCategories()}
-                    showBudgetGroup
                   />
-
-                  {selectedBudgetGroup ? (
-                    <p className="text-[11px] text-neutral-400">
-                      Needs or Wants comes from the subcategory (
-                      {selectedBudgetGroup === 'wants' ? 'Wants' : 'Needs'}
-                      ).
-                    </p>
-                  ) : (
-                    <p className="text-[11px] text-neutral-400">
-                      Pick a subcategory. Parent category becomes the bank
-                      mirror automatically.
-                    </p>
-                  )}
 
                   {selectedCategory?.parent_id ? (
                     <p className="text-[11px] text-neutral-400">
@@ -928,12 +897,6 @@ export function BucketManagePanel({
                       Bank mirror (parent category)
                     </p>
                   )}
-
-                  {selectedBudgetGroup ? (
-                    <span className="inline-block">
-                      <BudgetGroupBadge group={selectedBudgetGroup} />
-                    </span>
-                  ) : null}
                 </div>
               ) : (
                 <div className="rounded-lg bg-neutral-100 px-3 py-2 text-sm dark:bg-neutral-700">
@@ -952,11 +915,6 @@ export function BucketManagePanel({
                       Bank mirror (parent category)
                     </p>
                   )}
-                  {selectedBudgetGroup ? (
-                    <span className="mt-1 inline-block">
-                      <BudgetGroupBadge group={selectedBudgetGroup} />
-                    </span>
-                  ) : null}
                 </div>
               )
             ) : null}
@@ -1309,11 +1267,6 @@ function BucketRowContent({
   showNoTransfer?: boolean
   showFundedFromBonus?: boolean
 }) {
-  const budgetGroup =
-    bucket.kind === 'sinking' &&
-    (bucket.budget_group === 'needs' || bucket.budget_group === 'wants')
-      ? bucket.budget_group
-      : null
   return (
     <>
       {expandable && onToggleExpand ? (
@@ -1353,9 +1306,8 @@ function BucketRowContent({
             </p>
           ) : null}
         </div>
-        {budgetGroup || showNoTransfer || showFundedFromBonus ? (
+        {showNoTransfer || showFundedFromBonus ? (
           <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-            {budgetGroup ? <BudgetGroupBadge group={budgetGroup} /> : null}
             {showFundedFromBonus ? <FundedFromBonusLabel /> : null}
             {showNoTransfer ? <NoTransferLabel /> : null}
           </p>

@@ -11,9 +11,7 @@ import { notifyRecurringBillsChanged } from './recurringBillsEvents'
 import { supabase } from './supabase'
 import { noteOrDefault } from './format'
 import {
-  isBudgetGroup,
   isOwner,
-  type BudgetGroup,
   type Circle,
   type Owner,
   type TransactionType,
@@ -29,8 +27,6 @@ export interface RecurringBill {
   category_id: string | null
   from_bucket_id: string | null
   to_bucket_id: string | null
-  /** Expense Needs/Wants; null for income/transfer or inherit subcategory. */
-  budget_group: BudgetGroup | null
   circle: Circle
   owner: Owner
   due_day: number
@@ -534,7 +530,6 @@ function mapBill(row: Record<string, unknown>): RecurringBill {
     category_id: (row.category_id as string | null) ?? null,
     from_bucket_id: (row.from_bucket_id as string | null) ?? null,
     to_bucket_id: (row.to_bucket_id as string | null) ?? null,
-    budget_group: isBudgetGroup(row.budget_group) ? row.budget_group : null,
     circle: row.circle as Circle,
     owner: isOwner(row.owner) ? row.owner : 'suami',
     due_day,
@@ -1020,17 +1015,6 @@ function isMissingStartsColumn(message: string): boolean {
 function isMissingOwnerColumn(message: string): boolean {
   const lower = message.toLowerCase()
   return lower.includes('owner') && lower.includes('column')
-}
-
-function isMissingBillBudgetGroupColumn(message: string): boolean {
-  const lower = message.toLowerCase()
-  return lower.includes('budget_group')
-}
-
-function migrateBillBudgetGroupHint(): Error {
-  return new Error(
-    'Run migrate_tx_estimate_budget_group.sql in Supabase to enable Needs/Wants on estimates',
-  )
 }
 
 export async function fetchRecurringBills(options?: {
@@ -1620,7 +1604,6 @@ export type NewRecurringBillInput = {
   category_id: string | null
   from_bucket_id: string | null
   to_bucket_id: string | null
-  budget_group?: BudgetGroup | null
   circle: Circle
   owner: Owner
   due_day: number
@@ -1661,10 +1644,6 @@ function toInsertRow(
     name: noteOrDefault(input.name),
     amount: input.amount,
     category_id: input.type === 'transfer' ? null : input.category_id,
-    budget_group:
-      input.type === 'expense' && isBudgetGroup(input.budget_group)
-        ? input.budget_group
-        : null,
     circle: input.circle,
     icon: input.icon || '📌',
     sort_order: sortOrder,
@@ -1917,9 +1896,6 @@ async function insertRecurringBill(
     lastError = result.error
     const message = result.error.message
 
-    if (isMissingBillBudgetGroupColumn(message)) {
-      throw migrateBillBudgetGroupHint()
-    }
     if (flags.includeOwner && isMissingOwnerColumn(message)) break
     if (
       flags.includeIsRecurring &&
@@ -2044,7 +2020,6 @@ export async function updateRecurringBill(
     category_id: string | null
     from_bucket_id: string | null
     to_bucket_id: string | null
-    budget_group: BudgetGroup | null
     circle: Circle
     owner: Owner
     due_day: number
@@ -2073,14 +2048,6 @@ export async function updateRecurringBill(
   }
   if (typeof nextPatch.name === 'string') {
     nextPatch.name = noteOrDefault(nextPatch.name)
-  }
-  if (nextPatch.type === 'income' || nextPatch.type === 'transfer') {
-    nextPatch.budget_group = null
-  } else if (
-    nextPatch.budget_group != null &&
-    !isBudgetGroup(nextPatch.budget_group)
-  ) {
-    nextPatch.budget_group = null
   }
   const isRecurring = nextPatch.is_recurring !== false
 
@@ -2126,9 +2093,6 @@ export async function updateRecurringBill(
       throw new Error(
         'Run migrate_recurring_owner.sql in Supabase to enable profile',
       )
-    }
-    if (isMissingBillBudgetGroupColumn(error.message) && 'budget_group' in nextPatch) {
-      throw migrateBillBudgetGroupHint()
     }
     if (
       isMissingIsRecurringColumn(error.message) &&
@@ -2317,7 +2281,6 @@ export async function retargetDueItemTransactions(
     category_id: string | null
     from_bucket_id: string | null
     to_bucket_id: string | null
-    budget_group: BudgetGroup | null
   },
   fallback?: { name: string; type: string },
 ): Promise<number> {
@@ -2333,16 +2296,11 @@ export async function retargetDueItemTransactions(
           from_bucket_id: next.from_bucket_id,
           to_bucket_id: next.to_bucket_id,
           category_id: null,
-          budget_group: null,
         }
       : {
           category_id: next.category_id,
           from_bucket_id: next.from_bucket_id,
           to_bucket_id: null,
-          budget_group:
-            next.type === 'expense' && isBudgetGroup(next.budget_group)
-              ? next.budget_group
-              : null,
         }
 
   const { error } = await supabase

@@ -56,37 +56,6 @@ export type CategoryType = 'income' | 'expense'
 
 export type TransactionType = 'income' | 'expense' | 'transfer'
 
-export type BudgetGroup = 'needs' | 'wants'
-
-export function isBudgetGroup(value: unknown): value is BudgetGroup {
-  return value === 'needs' || value === 'wants'
-}
-
-export const BUDGET_GROUP_LABELS: Record<BudgetGroup, string> = {
-  needs: 'Needs',
-  wants: 'Wants',
-}
-
-/**
- * Needs = rose (must-pay / obligatory), Wants = sky (flexible) —
- * text markers, Plan bars, and Dashboard donut share these tones.
- */
-export const BUDGET_GROUP_TEXT_CLASS: Record<BudgetGroup, string> = {
-  needs: 'text-rose-600 dark:text-rose-400',
-  wants: 'text-sky-600 dark:text-sky-400',
-}
-
-export const BUDGET_GROUP_BAR_CLASS: Record<BudgetGroup, string> = {
-  needs: 'bg-rose-500',
-  wants: 'bg-sky-500',
-}
-
-/** Hex for charts (rose-500 / sky-500). */
-export const BUDGET_GROUP_COLOR: Record<BudgetGroup, string> = {
-  needs: '#f43f5e',
-  wants: '#0ea5e9',
-}
-
 export type BucketKind = 'checking' | 'emergency' | 'investment' | 'sinking'
 
 export const BUCKET_KIND_LABELS: Record<BucketKind, string> = {
@@ -96,8 +65,9 @@ export const BUCKET_KIND_LABELS: Record<BucketKind, string> = {
   sinking: 'Sinking Fund',
 }
 
-/** Compact SF marker — same sky tone as Wants text markers. */
-export const SINKING_FUND_LABEL_CLASS = BUDGET_GROUP_TEXT_CLASS.wants
+/** Compact sinking-fund marker. */
+export const SINKING_FUND_LABEL_CLASS =
+  'text-sky-600 dark:text-sky-400'
 
 /** Sinking fund with no active transfer in Monthly Estimates. */
 export const NO_TRANSFER_LABEL = 'No Transfer in Monthly Estimate'
@@ -149,11 +119,6 @@ export interface Bucket {
    */
   opening_transfers: number
   /**
-   * Needs/Wants for sinking funds (Money Plan).
-   * Null for emergency/investment system buckets.
-   */
-  budget_group: BudgetGroup | null
-  /**
    * How a sinking fund is filled. Ignored for emergency/investment.
    * `monthly_estimate` = transfer in Monthly Estimates;
    * `bonus` = Holiday Bonus (THR) / Performance Bonus allocation.
@@ -194,7 +159,6 @@ export interface Category {
   id: string
   name: string
   type: CategoryType
-  budget_group: BudgetGroup | null
   icon: string
   sort_order: number
   is_active: boolean
@@ -221,8 +185,6 @@ export interface Transaction {
   recurring_bill_id: string | null
   /** Placeholder to finish later; note required, other fields optional. */
   complete_later: boolean
-  /** Expense Needs/Wants from Quick Add; null = inherit subcategory. */
-  budget_group: BudgetGroup | null
   /** Order within occurred_on. Lower = earlier that day (bottom of History). */
   sort_order: number
   created_at: string
@@ -249,8 +211,6 @@ export interface NewTransactionInput {
   /** Pass bill.id when creating a transaction from a due-item check. Omit/null for Quick Add. */
   recurring_bill_id?: string | null
   complete_later: boolean
-  /** Expense Needs/Wants from Quick Add; omit/null to inherit subcategory. */
-  budget_group?: BudgetGroup | null
 }
 
 /** True when input meets normal (non–Complete Later) required fields. */
@@ -408,6 +368,13 @@ export interface MonthClose {
   guilt_free_to_guilt_free: number
   opening_buffer_next: number
   opening_guilt_free_next: number
+  /**
+   * `v2` = one leftover allocated to Emergency Fund, Investment, or Unplanned.
+   * Null/legacy rows keep the stored Needs/Wants snapshot numbers.
+   */
+  close_model: 'v2' | null
+  /** v2: amount of the leftover sent to next month's Unplanned. */
+  opening_unplanned_next: number
   closed_at: string
   reopened_at: string | null
 }

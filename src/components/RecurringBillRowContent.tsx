@@ -1,9 +1,7 @@
 import type { ReactNode } from 'react'
-import { BudgetGroupBadge } from './BudgetGroupBadge'
 import { CircleBadge } from './CircleBadge'
 import { OwnerBadge } from './OwnerBadge'
 import { SinkingFundLabel } from './SinkingFundLabel'
-import { HISTORY_PLAN_KIND_LABELS } from '../lib/freeGuiltyProgress'
 import {
   AMOUNT_IN_CLASS,
   AMOUNT_OUT_CLASS,
@@ -16,7 +14,7 @@ import {
   formatRecurringMeta,
   type RecurringBill,
 } from '../lib/recurringBillsApi'
-import { CIRCLE_TEXT_CLASS, isCircle, isOwner, type BudgetGroup } from '../lib/types'
+import { isCircle, isOwner } from '../lib/types'
 
 interface RecurringBillRowContentProps {
   bill: RecurringBill
@@ -36,13 +34,11 @@ interface RecurringBillRowContentProps {
    * biweekly rows (aligned with planned-needs weighting).
    */
   thisMonthYearMonth?: string
-  /** Settings Monthly Estimates: Needs / Wants (Emergency & Investment show as Needs). */
-  budgetGroup?: BudgetGroup | null
   /** When set, show this instead of bill.amount (e.g. PYF auto from Money Plan). */
   displayAmount?: number
   /** Expense subcategory or transfer destination is a sinking fund. */
   linkedToSinkingFund?: boolean
-  /** Row action (edit / restore) shown opposite the budget-group line. */
+  /** Row action (edit / restore). */
   endAction?: ReactNode
 }
 
@@ -57,7 +53,6 @@ export function RecurringBillRowContent({
   occurredOn,
   currentMonthDone = false,
   thisMonthYearMonth,
-  budgetGroup = null,
   displayAmount,
   linkedToSinkingFund = false,
   endAction,
@@ -141,36 +136,16 @@ export function RecurringBillRowContent({
           </p>
         </div>
 
-        {budgetGroup || endAction ? (
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3">
-            {budgetGroup ? (
-              <p
-                className={`truncate text-left text-xs font-medium leading-none ${CIRCLE_TEXT_CLASS.hd_family} ${dim}`}
-              >
-                {HISTORY_PLAN_KIND_LABELS.planned}
-              </p>
-            ) : (
-              <span className="invisible truncate text-xs leading-none">
-                .
-              </span>
-            )}
-            <div className="flex items-center justify-end gap-x-3">
-              {budgetGroup ? (
-                <p className={`truncate text-xs leading-none whitespace-nowrap ${dim}`}>
-                  <BudgetGroupBadge group={budgetGroup} />
-                </p>
-              ) : null}
-              {endAction ? (
-                <div
-                  className="relative h-3 w-4 shrink-0"
-                  onClick={(e) => e.stopPropagation()}
-                  onKeyDown={(e) => e.stopPropagation()}
-                >
-                  <div className="absolute top-1/2 right-0 -translate-y-1/2">
-                    {endAction}
-                  </div>
-                </div>
-              ) : null}
+        {endAction ? (
+          <div className="flex justify-end">
+            <div
+              className="relative h-3 w-4 shrink-0"
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+            >
+              <div className="absolute top-1/2 right-0 -translate-y-1/2">
+                {endAction}
+              </div>
             </div>
           </div>
         ) : null}

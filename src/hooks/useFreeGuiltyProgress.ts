@@ -117,7 +117,6 @@ export function useFreeGuiltyProgress(
       yearMonth,
       emergencyPct: settings.emergency_fund_pct,
       investmentPct: settings.investment_pct,
-      bufferPct: settings.buffer_pct,
       openingBufferCarry: openingCarry.openingBufferCarry,
       openingGuiltFreeCarry: openingCarry.openingGuiltFreeCarry,
     })
@@ -194,23 +193,13 @@ export function useFreeGuiltyProgress(
       today: todayIso(),
     })
     return buildMonthBudgetProgress({
-      plannedNeeds: allocation.plannedNeeds,
-      needsUsed: spend.needsUsed,
-      plannedWants: allocation.plannedWants,
-      wantsUsed: spend.wantsUsed,
-      buffer: allocation.buffer,
-      guiltFree: allocation.guiltFree,
-      bufferSpent: spend.bufferSpent,
-      guiltFreeSpent: spend.guiltFreeSpent,
-      overspendTotal: spend.needsOverspend + spend.wantsOverspend,
-      needsOverspend: spend.needsOverspend,
-      unplannedNeeds: spend.unplannedNeeds,
-      wantsOverspend: spend.wantsOverspend,
-      unplannedWants: spend.unplannedWants,
-      needsUpcoming: upcoming.needsUpcoming,
-      wantsUpcoming: upcoming.wantsUpcoming,
-      needsUnscheduled: upcoming.needsUnscheduled,
-      wantsUnscheduled: upcoming.wantsUnscheduled,
+      plannedAllowance: allocation.planned,
+      plannedUsed: spend.plannedUsed,
+      unplannedAllowance: allocation.unplanned,
+      unplannedUsed: spend.unplannedUsed,
+      lineOverspend: spend.lineOverspend,
+      upcoming: upcoming.upcoming,
+      unscheduled: upcoming.unscheduled,
     })
   }, [
     allocation,

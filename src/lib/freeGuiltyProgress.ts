@@ -15,29 +15,19 @@ import type {
   RecurringBillMonthOverride,
 } from './recurringBillsApi'
 import {
-  budgetGroupOfActiveSinkingTransfer,
-  budgetGroupOfEstimate,
-  budgetGroupOfTransferTo,
   categoryHasActiveSinkingFund,
+  isPlannedSinkingTransfer,
   isSinkingFundedExpenseEstimate,
   type BucketBudgetRef,
 } from './freeWants'
-import { budgetGroupOfTx } from './moneyPlan'
-import {
-  isBudgetGroup,
-  type Bucket,
-  type Category,
-  type TransactionWithCategory,
-} from './types'
+import type { Bucket, Category, TransactionWithCategory } from './types'
 
 export type CheckingBucketRef = Pick<Bucket, 'id' | 'name' | 'kind'>
 
 /** Title Case labels for payday budget tracks. */
 export const BUDGET_TRACK_LABELS = {
-  plannedNeeds: 'Planned Needs',
-  buffer: 'Buffer',
-  plannedWants: 'Planned Wants',
-  guiltFree: 'Guilt-Free Fund',
+  planned: 'Planned',
+  unplanned: 'Unplanned',
 } as const
 
 function isFromMainOrChecking(
@@ -57,11 +47,8 @@ function isMainOrCheckingExpense(
   return isFromMainOrChecking(tx, checkingBucketIds)
 }
 
-function transferCoverageKey(
-  toBucketId: string,
-  group: 'needs' | 'wants',
-): string {
-  return `transfer:${toBucketId}:${group}`
+function transferCoverageKey(toBucketId: string): string {
+  return `transfer:${toBucketId}`
 }
 
 type UnplannedSpendInput = {
@@ -80,7 +67,6 @@ type UnplannedSpendInput = {
 
 function isUnplannedSinkingTransfer(
   tx: TransactionWithCategory,
-  group: 'needs' | 'wants',
   input: UnplannedSpendInput,
 ): boolean {
   if (tx.type !== 'transfer' || tx.complete_later) return false
@@ -88,13 +74,8 @@ function isUnplannedSinkingTransfer(
   if (!isFromMainOrChecking(tx, input.checkingBucketIds)) return false
   if (isDueItemTx(tx, input.dueBillIdByTxId)) return false
   if (!input.bucketsById) return false
-  const destGroup = budgetGroupOfTransferTo(
-    tx.to_bucket_id,
-    input.bucketsById,
-    input.categoriesById,
-  )
-  if (destGroup !== group) return false
-  if (input.estimateCoverageKeys.has(transferCoverageKey(tx.to_bucket_id, group))) {
+  if (!isPlannedSinkingTransfer(tx.to_bucket_id, input.bucketsById)) return false
+  if (input.estimateCoverageKeys.has(transferCoverageKey(tx.to_bucket_id))) {
     return false
   }
   return true
@@ -129,66 +110,51 @@ function skipDueItemAsPlanned(
 }
 
 /**
- * Needs outflows outside non-recurring Monthly Estimate coverage (Main/checking):
- * expenses plus Quick Add transfers into Needs sinking funds.
+ * Outflows outside non-recurring Monthly Estimate coverage (Main/checking):
+ * expenses plus Quick Add transfers into sinking funds.
  * Due-item checks on Planned cash lines are excluded; sinking-linked
  * categories count as unplanned (those envelopes already hold the budget).
  */
-export function sumUnplannedNeedsSpent(input: UnplannedSpendInput): number {
+export function sumOutsideEstimateSpent(input: UnplannedSpendInput): number {
   let sum = 0
-  for (const tx of input.transactions) {
-    if (isUnplannedSinkingTransfer(tx, 'needs', input)) {
-      sum += tx.amount
-      continue
-    }
-    if (!isMainOrCheckingExpense(tx, input.checkingBucketIds)) continue
-    if (skipDueItemAsPlanned(tx, input)) continue
-    const group = budgetGroupOfTx(tx)
-    if (group !== 'needs' || !tx.category_id) continue
-    if (input.estimateCoverageKeys.has(`${tx.category_id}:needs`)) continue
-    sum += tx.amount
+  for (const id of outsideEstimateTransactionIds(input)) {
+    const tx = input.transactions.find((row) => row.id === id)
+    if (tx) sum += tx.amount
   }
   return sum
 }
 
-/** Transaction ids for Needs outside non-recurring estimates (full amount uses Buffer). */
-export function unplannedNeedsTransactionIds(
+/** Transaction ids outside non-recurring estimates (full amount uses Unplanned). */
+export function outsideEstimateTransactionIds(
   input: UnplannedSpendInput,
 ): Set<string> {
   const ids = new Set<string>()
   for (const tx of input.transactions) {
-    if (isUnplannedSinkingTransfer(tx, 'needs', input)) {
+    if (isUnplannedSinkingTransfer(tx, input)) {
       ids.add(tx.id)
       continue
     }
     if (!isMainOrCheckingExpense(tx, input.checkingBucketIds)) continue
     if (skipDueItemAsPlanned(tx, input)) continue
-    const group = budgetGroupOfTx(tx)
-    if (group !== 'needs' || !tx.category_id) continue
-    if (input.estimateCoverageKeys.has(`${tx.category_id}:needs`)) continue
+    if (!tx.category_id) continue
+    if (input.estimateCoverageKeys.has(tx.category_id)) continue
     ids.add(tx.id)
   }
   return ids
 }
 
-/** Transaction ids for Wants outside non-recurring estimates (full amount uses Guilt-Free). */
+/** @deprecated Use outsideEstimateTransactionIds. */
+export function unplannedNeedsTransactionIds(
+  input: UnplannedSpendInput,
+): Set<string> {
+  return outsideEstimateTransactionIds(input)
+}
+
+/** @deprecated Use outsideEstimateTransactionIds. */
 export function unplannedWantsTransactionIds(
   input: UnplannedSpendInput,
 ): Set<string> {
-  const ids = new Set<string>()
-  for (const tx of input.transactions) {
-    if (isUnplannedSinkingTransfer(tx, 'wants', input)) {
-      ids.add(tx.id)
-      continue
-    }
-    if (!isMainOrCheckingExpense(tx, input.checkingBucketIds)) continue
-    if (skipDueItemAsPlanned(tx, input)) continue
-    const group = budgetGroupOfTx(tx)
-    if (group !== 'wants' || !tx.category_id) continue
-    if (input.estimateCoverageKeys.has(`${tx.category_id}:wants`)) continue
-    ids.add(tx.id)
-  }
-  return ids
+  return outsideEstimateTransactionIds(input)
 }
 
 export const HISTORY_PLAN_KIND_LABELS = {
@@ -215,9 +181,20 @@ function isSinkingEnvelopeExpense(
   )
 }
 
-function isNeedsOrWantsExpenseCandidate(tx: TransactionWithCategory): boolean {
-  const group = budgetGroupOfTx(tx)
-  return (group === 'needs' || group === 'wants') && Boolean(tx.category_id)
+function isExpenseCandidate(tx: TransactionWithCategory): boolean {
+  return tx.type === 'expense' && Boolean(tx.category_id)
+}
+
+function isHistorySinkingDest(
+  tx: TransactionWithCategory,
+  input: UnplannedSpendInput,
+): boolean {
+  if (tx.to_bucket_id && input.bucketsById) {
+    return isPlannedSinkingTransfer(tx.to_bucket_id, input.bucketsById, {
+      includeBonusFunded: true,
+    })
+  }
+  return tx.to_bucket?.kind === 'sinking'
 }
 
 function destBucketKind(
@@ -229,33 +206,6 @@ function destBucketKind(
     if (kind) return kind
   }
   return tx.to_bucket?.kind
-}
-
-/**
- * History-only dest group: include bonus-funded sinking and fall back to the
- * joined bucket stamp when the dest is missing from the active list.
- * Payday Buffer / Guilt-Free still use `budgetGroupOfTransferTo` (bonus excluded).
- */
-function historySinkingDestGroup(
-  tx: TransactionWithCategory,
-  input: UnplannedSpendInput,
-): 'needs' | 'wants' | null {
-  if (tx.to_bucket_id && input.bucketsById) {
-    const live = budgetGroupOfTransferTo(
-      tx.to_bucket_id,
-      input.bucketsById,
-      input.categoriesById,
-      { includeBonusFunded: true },
-    )
-    if (live) return live
-  }
-  if (
-    tx.to_bucket?.kind === 'sinking' &&
-    isBudgetGroup(tx.to_bucket.budget_group)
-  ) {
-    return tx.to_bucket.budget_group
-  }
-  return null
 }
 
 /**
@@ -280,15 +230,14 @@ function isMonthBudgetPlanCandidate(
   if (tx.complete_later) return false
   if (tx.type === 'expense') {
     if (isSinkingEnvelopeExpense(tx, input.bucketsById)) {
-      return isNeedsOrWantsExpenseCandidate(tx)
+      return isExpenseCandidate(tx)
     }
     if (!isMainOrCheckingExpense(tx, input.checkingBucketIds)) return false
-    return isNeedsOrWantsExpenseCandidate(tx)
+    return isExpenseCandidate(tx)
   }
   if (tx.type !== 'transfer' || !tx.to_bucket_id) return false
   if (isMainToPyfBucketTransfer(tx, input)) return true
-  const destGroup = historySinkingDestGroup(tx, input)
-  return destGroup === 'needs' || destGroup === 'wants'
+  return isHistorySinkingDest(tx, input)
 }
 
 function historyRowIsUnplanned(
@@ -298,11 +247,8 @@ function historyRowIsUnplanned(
 ): boolean {
   if (isSinkingEnvelopeExpense(tx, input.bucketsById)) {
     if (isDueItemTx(tx, input.dueBillIdByTxId)) return false
-    const group = budgetGroupOfTx(tx)
-    if ((group !== 'needs' && group !== 'wants') || !tx.category_id) {
-      return true
-    }
-    return !input.sinkingExpenseCoverageKeys?.has(`${tx.category_id}:${group}`)
+    if (!tx.category_id) return true
+    return !input.sinkingExpenseCoverageKeys?.has(tx.category_id)
   }
   if (isMainToPyfBucketTransfer(tx, input)) {
     return !isDueItemTx(tx, input.dueBillIdByTxId)
@@ -312,12 +258,8 @@ function historyRowIsUnplanned(
     !isFromMainOrChecking(tx, input.checkingBucketIds)
   ) {
     if (isDueItemTx(tx, input.dueBillIdByTxId)) return false
-    const destGroup = historySinkingDestGroup(tx, input)
-    if (destGroup !== 'needs' && destGroup !== 'wants') return true
-    if (!tx.to_bucket_id) return true
-    return !input.estimateCoverageKeys.has(
-      transferCoverageKey(tx.to_bucket_id, destGroup),
-    )
+    if (!isHistorySinkingDest(tx, input) || !tx.to_bucket_id) return true
+    return !input.estimateCoverageKeys.has(transferCoverageKey(tx.to_bucket_id))
   }
   return cashUnplanned.has(tx.id)
 }
@@ -333,10 +275,7 @@ function historyRowIsUnplanned(
 export function historyPlanKindByTxId(
   input: UnplannedSpendInput,
 ): Map<string, HistoryPlanKind> {
-  const cashUnplanned = new Set<string>([
-    ...unplannedNeedsTransactionIds(input),
-    ...unplannedWantsTransactionIds(input),
-  ])
+  const cashUnplanned = outsideEstimateTransactionIds(input)
   const byId = new Map<string, HistoryPlanKind>()
   for (const tx of input.transactions) {
     if (!isMonthBudgetPlanCandidate(tx, input)) continue
@@ -358,20 +297,7 @@ export function historyPlanKindByTxId(
  * Full amount uses Guilt-Free Fund (not Planned Wants).
  */
 export function sumUnplannedWantsSpent(input: UnplannedSpendInput): number {
-  let sum = 0
-  for (const tx of input.transactions) {
-    if (isUnplannedSinkingTransfer(tx, 'wants', input)) {
-      sum += tx.amount
-      continue
-    }
-    if (!isMainOrCheckingExpense(tx, input.checkingBucketIds)) continue
-    if (skipDueItemAsPlanned(tx, input)) continue
-    const group = budgetGroupOfTx(tx)
-    if (group !== 'wants' || !tx.category_id) continue
-    if (input.estimateCoverageKeys.has(`${tx.category_id}:wants`)) continue
-    sum += tx.amount
-  }
-  return sum
+  return sumOutsideEstimateSpent(input)
 }
 
 /**
@@ -407,28 +333,26 @@ export function monthBudgetTrackDemandByTxId(input: {
   estimateCoverageKeys: Set<string>
   dueBillIdByTxId?: Map<string, string>
 }): {
-  bufferByTxId: Map<string, number>
-  guiltFreeByTxId: Map<string, number>
+  unplannedByTxId: Map<string, number>
 } {
-  const { bufferByTxId, guiltFreeByTxId } = monthBudgetFlexibleTrackDemandByTxId(
-    {
-      bills: input.bills,
-      overridesByBillId: input.overridesByBillId,
-      skippedOccurrenceKeys: input.skippedOccurrenceKeys,
-      categoriesById: input.categoriesById,
-      bucketsById: input.bucketsById,
-      yearMonth: input.yearMonth,
-      transactions: input.transactions,
-      checkingBucketIds: input.checkingBucketIds,
-      dueBillIdByTxId: input.dueBillIdByTxId,
-    },
-  )
+  const { lineExcessByTxId } = monthBudgetFlexibleTrackDemandByTxId({
+    bills: input.bills,
+    overridesByBillId: input.overridesByBillId,
+    skippedOccurrenceKeys: input.skippedOccurrenceKeys,
+    categoriesById: input.categoriesById,
+    bucketsById: input.bucketsById,
+    yearMonth: input.yearMonth,
+    transactions: input.transactions,
+    checkingBucketIds: input.checkingBucketIds,
+    dueBillIdByTxId: input.dueBillIdByTxId,
+  })
 
   const txsById = new Map(
     input.transactions.map((tx) => [tx.id, tx] as const),
   )
+  const unplannedByTxId = new Map(lineExcessByTxId)
 
-  for (const id of unplannedNeedsTransactionIds({
+  for (const id of outsideEstimateTransactionIds({
     transactions: input.transactions,
     estimateCoverageKeys: input.estimateCoverageKeys,
     checkingBucketIds: input.checkingBucketIds,
@@ -438,22 +362,10 @@ export function monthBudgetTrackDemandByTxId(input: {
   })) {
     const tx = txsById.get(id)
     if (!tx) continue
-    bufferByTxId.set(id, (bufferByTxId.get(id) ?? 0) + tx.amount)
-  }
-  for (const id of unplannedWantsTransactionIds({
-    transactions: input.transactions,
-    estimateCoverageKeys: input.estimateCoverageKeys,
-    checkingBucketIds: input.checkingBucketIds,
-    dueBillIdByTxId: input.dueBillIdByTxId,
-    bucketsById: input.bucketsById,
-    categoriesById: input.categoriesById,
-  })) {
-    const tx = txsById.get(id)
-    if (!tx) continue
-    guiltFreeByTxId.set(id, (guiltFreeByTxId.get(id) ?? 0) + tx.amount)
+    unplannedByTxId.set(id, (unplannedByTxId.get(id) ?? 0) + tx.amount)
   }
 
-  return { bufferByTxId, guiltFreeByTxId }
+  return { unplannedByTxId }
 }
 
 export function monthBudgetCeilingOverspendTransactionIds(input: {
@@ -466,30 +378,18 @@ export function monthBudgetCeilingOverspendTransactionIds(input: {
   transactions: TransactionWithCategory[]
   checkingBucketIds: Set<string>
   estimateCoverageKeys: Set<string>
-  bufferAllowance: number
-  guiltFreeAllowance: number
+  unplannedAllowance: number
   dueBillIdByTxId?: Map<string, string>
 }): Set<string> {
-  const { bufferByTxId, guiltFreeByTxId } = monthBudgetTrackDemandByTxId(input)
+  const { unplannedByTxId } = monthBudgetTrackDemandByTxId(input)
   const txsById = new Map(
     input.transactions.map((tx) => [tx.id, tx] as const),
   )
-  const ids = new Set<string>()
-  for (const id of idsExceedingTrackAllowance({
-    demandByTxId: bufferByTxId,
+  return idsExceedingTrackAllowance({
+    demandByTxId: unplannedByTxId,
     transactionsById: txsById,
-    allowance: input.bufferAllowance,
-  })) {
-    ids.add(id)
-  }
-  for (const id of idsExceedingTrackAllowance({
-    demandByTxId: guiltFreeByTxId,
-    transactionsById: txsById,
-    allowance: input.guiltFreeAllowance,
-  })) {
-    ids.add(id)
-  }
-  return ids
+    allowance: input.unplannedAllowance,
+  })
 }
 
 /**
@@ -512,13 +412,9 @@ export function estimateExpenseCoverageKeys(
     }
     if (bill.is_recurring) continue
     if (!isNeedsOrWantsEstimate(bill)) continue
-    const group = budgetGroupOfEstimate(bill, categoriesById)
-    if (group !== 'needs' && group !== 'wants') continue
-    keys.add(`${bill.category_id}:${group}`)
+    keys.add(bill.category_id)
     for (const cat of categoriesById.values()) {
-      if (cat.parent_id === bill.category_id) {
-        keys.add(`${cat.id}:${group}`)
-      }
+      if (cat.parent_id === bill.category_id) keys.add(cat.id)
     }
   }
   if (bucketsById) {
@@ -527,13 +423,8 @@ export function estimateExpenseCoverageKeys(
         continue
       }
       if (bill.is_recurring) continue
-      const group = budgetGroupOfActiveSinkingTransfer(
-        bill.to_bucket_id,
-        bucketsById,
-        categoriesById,
-      )
-      if (group !== 'needs' && group !== 'wants') continue
-      keys.add(transferCoverageKey(bill.to_bucket_id, group))
+      if (!isPlannedSinkingTransfer(bill.to_bucket_id, bucketsById)) continue
+      keys.add(transferCoverageKey(bill.to_bucket_id))
     }
   }
   return keys
@@ -555,13 +446,9 @@ export function estimateSinkingExpenseCoverageKeys(
     }
     if (bill.is_recurring) continue
     if (!isSinkingFundedExpenseEstimate(bill, buckets)) continue
-    const group = budgetGroupOfEstimate(bill, categoriesById)
-    if (group !== 'needs' && group !== 'wants') continue
-    keys.add(`${bill.category_id}:${group}`)
+    keys.add(bill.category_id)
     for (const cat of categoriesById.values()) {
-      if (cat.parent_id === bill.category_id) {
-        keys.add(`${cat.id}:${group}`)
-      }
+      if (cat.parent_id === bill.category_id) keys.add(cat.id)
     }
   }
   return keys
@@ -597,45 +484,30 @@ export interface BudgetTrackProgress {
   emphasize: boolean
   barClass: string
   /**
-   * Buffer / Guilt-Free only: what the used amount is made of.
-   * `planned` = per-line overspend on estimate lines; `unplanned` = spend
-   * outside estimates. planned + unplanned = used. Null on Planned tracks.
+   * Planned: amount above estimate lines.
+   * Unplanned: that excess plus spend outside estimates.
    */
-  overspend: { planned: number; unplanned: number } | null
+  overspendAmount: number
 }
 
 export interface MonthBudgetProgress {
-  plannedNeeds: BudgetTrackProgress
-  buffer: BudgetTrackProgress
-  plannedWants: BudgetTrackProgress
-  guiltFree: BudgetTrackProgress
-  /** Total Needs + Wants per-line estimate overspend. */
-  overspendTotal: number
-  /** Needs overspend + unplanned Needs (may exceed Buffer plafond). */
-  bufferUsed: number
-  /**
-   * Buffer used beyond allowance (needs EF loan).
-   */
-  bufferOverEfLoan: number
-  /** Guilt-Free used beyond allowance (needs EF loan). */
-  guiltFreeOverEfLoan: number
-  /** @deprecated Prefer bufferOverEfLoan — no longer borrows Guilt-Free. */
-  guiltFreeBorrowed: number
+  planned: BudgetTrackProgress
+  unplanned: BudgetTrackProgress
+  /** Per-line estimate overspend (also charged to Unplanned). */
+  lineOverspend: number
+  /** Unplanned used beyond its allowance (Emergency Fund loan). */
+  unplannedOverAllowance: number
 }
 
 export type MonthBudgetSpend = {
-  /** Per-line min(actual, planned) for Needs estimates. */
-  needsUsed: number
-  /** Per-line min(actual, planned) for Wants estimates. */
-  wantsUsed: number
-  needsOverspend: number
-  wantsOverspend: number
-  unplannedNeeds: number
-  unplannedWants: number
-  /** Needs overspend + unplanned Needs (may exceed Buffer plafond). */
-  bufferSpent: number
-  /** Wants overspend + unplanned Wants (may exceed Guilt-Free plafond). */
-  guiltFreeSpent: number
+  /** Per-line min(actual, planned). */
+  plannedUsed: number
+  /** Actual above each estimate line. */
+  lineOverspend: number
+  /** Spend with no non-recurring estimate coverage. */
+  outsideEstimate: number
+  /** Line excess + outside estimate. */
+  unplannedUsed: number
 }
 
 /**
@@ -654,36 +526,22 @@ export function computeMonthBudgetSpend(input: {
   bucketsById?: Map<string, BucketBudgetRef>
   categoriesById?: Map<string, Category>
 }): MonthBudgetSpend {
-  const needsUsed = sumCappedEstimateActual(input.estimateRows, 'needs')
-  const wantsUsed = sumCappedEstimateActual(input.estimateRows, 'wants')
-  const needsOverspend = sumEstimateOverspend(input.estimateRows, 'needs')
-  const wantsOverspend = sumEstimateOverspend(input.estimateRows, 'wants')
-  const unplannedNeeds = sumUnplannedNeedsSpent(input)
-  const unplannedWants = sumUnplannedWantsSpent(input)
+  const plannedUsed = sumCappedEstimateActual(input.estimateRows)
+  const lineOverspend = sumEstimateOverspend(input.estimateRows)
+  const outsideEstimate = sumOutsideEstimateSpent(input)
   return {
-    needsUsed,
-    wantsUsed,
-    needsOverspend,
-    wantsOverspend,
-    unplannedNeeds,
-    unplannedWants,
-    bufferSpent: needsOverspend + unplannedNeeds,
-    guiltFreeSpent: wantsOverspend + unplannedWants,
+    plannedUsed,
+    lineOverspend,
+    outsideEstimate,
+    unplannedUsed: lineOverspend + outsideEstimate,
   }
 }
 
 function emptyTrackUpcoming(): {
-  needsUpcoming: number
-  wantsUpcoming: number
-  needsUnscheduled: number
-  wantsUnscheduled: number
+  upcoming: number
+  unscheduled: number
 } {
-  return {
-    needsUpcoming: 0,
-    wantsUpcoming: 0,
-    needsUnscheduled: 0,
-    wantsUnscheduled: 0,
-  }
+  return { upcoming: 0, unscheduled: 0 }
 }
 
 /**
@@ -704,33 +562,16 @@ export function computeMonthBudgetUpcoming(input: {
   yearMonth: string
   today: string
 }): {
-  needsUpcoming: number
-  wantsUpcoming: number
-  needsUnscheduled: number
-  wantsUnscheduled: number
+  upcoming: number
+  unscheduled: number
 } {
   if (input.estimateRows.length === 0) return emptyTrackUpcoming()
   const upcomingByBillId = upcomingExpenseAmountByBillId(input)
   return {
-    needsUpcoming: sumCappedUpcomingOnRows(
-      input.estimateRows,
-      upcomingByBillId,
-      'needs',
-    ),
-    wantsUpcoming: sumCappedUpcomingOnRows(
-      input.estimateRows,
-      upcomingByBillId,
-      'wants',
-    ),
-    needsUnscheduled: sumUnscheduledEstimateRemaining(
+    upcoming: sumCappedUpcomingOnRows(input.estimateRows, upcomingByBillId),
+    unscheduled: sumUnscheduledEstimateRemaining(
       input.estimateRows,
       input.bills,
-      'needs',
-    ),
-    wantsUnscheduled: sumUnscheduledEstimateRemaining(
-      input.estimateRows,
-      input.bills,
-      'wants',
     ),
   }
 }
@@ -740,132 +581,62 @@ function capUpcomingToRoom(upcoming: number, allowance: number, used: number): n
 }
 
 /**
- * Four payday tracks in display order:
- * Planned Needs → Buffer → Planned Wants → Guilt-Free Fund.
+ * Planned then Unplanned.
  *
  * Planned used = per-line min(actual, planned).
- * Buffer used = Needs overspend + Needs outside non-recurring estimates (not capped).
- * Guilt-Free used = Wants overspend + Wants outside non-recurring estimates (not capped).
- * Used beyond plafond → EF loan need; bar fill stays at 100%.
- * Upcoming is tentative (not History) and only fills remaining Planned room.
+ * Unplanned used = line excess + spend outside non-recurring estimates.
+ * Used beyond the Unplanned plafond needs an Emergency Fund loan.
+ * Upcoming is tentative and only fills remaining Planned room.
  */
 export function buildMonthBudgetProgress(input: {
-  plannedNeeds: number
-  needsUsed: number
-  plannedWants: number
-  wantsUsed: number
-  buffer: number
-  guiltFree: number
-  bufferSpent: number
-  guiltFreeSpent: number
-  /** Needs + Wants per-line estimate overspend (excludes unplanned). */
-  overspendTotal?: number
-  /** Needs per-line estimate overspend (Buffer, planned part). */
-  needsOverspend?: number
-  /** Needs outside estimates (Buffer, unplanned part). */
-  unplannedNeeds?: number
-  /** Wants per-line estimate overspend (Guilt-Free, planned part). */
-  wantsOverspend?: number
-  /** Wants outside estimates (Guilt-Free, unplanned part). */
-  unplannedWants?: number
-  /** Upcoming Needs that still fit on Planned lines. */
-  needsUpcoming?: number
-  /** Upcoming Wants that still fit on Planned lines. */
-  wantsUpcoming?: number
-  /** Remaining non-recurring Needs estimate room. */
-  needsUnscheduled?: number
-  /** Remaining non-recurring Wants estimate room. */
-  wantsUnscheduled?: number
+  plannedAllowance: number
+  plannedUsed: number
+  unplannedAllowance: number
+  unplannedUsed: number
+  lineOverspend?: number
+  upcoming?: number
+  unscheduled?: number
 }): MonthBudgetProgress {
-  const plannedNeeds = Math.max(0, Math.round(input.plannedNeeds))
-  const needsUsed = Math.max(0, Math.round(input.needsUsed))
-  const plannedWants = Math.max(0, Math.round(input.plannedWants))
-  const wantsUsed = Math.max(0, Math.round(input.wantsUsed))
-  const buffer = Math.max(0, Math.round(input.buffer))
-  const guiltFree = Math.max(0, Math.round(input.guiltFree))
-  const bufferSpent = Math.max(0, Math.round(input.bufferSpent))
-  const gfSpent = Math.max(0, Math.round(input.guiltFreeSpent))
-  const needsUpcoming = capUpcomingToRoom(
-    input.needsUpcoming ?? 0,
-    plannedNeeds,
-    needsUsed,
+  const plannedAllowance = Math.max(0, Math.round(input.plannedAllowance))
+  const plannedUsed = Math.max(0, Math.round(input.plannedUsed))
+  const unplannedAllowance = Math.max(0, Math.round(input.unplannedAllowance))
+  const unplannedUsed = Math.max(0, Math.round(input.unplannedUsed))
+  const lineOverspend = Math.max(0, Math.round(input.lineOverspend ?? 0))
+  const upcoming = capUpcomingToRoom(
+    input.upcoming ?? 0,
+    plannedAllowance,
+    plannedUsed,
   )
-  const wantsUpcoming = capUpcomingToRoom(
-    input.wantsUpcoming ?? 0,
-    plannedWants,
-    wantsUsed,
+  const unscheduled = capUpcomingToRoom(
+    input.unscheduled ?? 0,
+    plannedAllowance,
+    plannedUsed + upcoming,
   )
-  const needsUnscheduled = capUpcomingToRoom(
-    input.needsUnscheduled ?? 0,
-    plannedNeeds,
-    needsUsed + needsUpcoming,
-  )
-  const wantsUnscheduled = capUpcomingToRoom(
-    input.wantsUnscheduled ?? 0,
-    plannedWants,
-    wantsUsed + wantsUpcoming,
-  )
-
-  const nonNeg = (n: number | undefined) => Math.max(0, Math.round(n ?? 0))
-
-  const bufferOverEfLoan = Math.max(0, bufferSpent - buffer)
-  const guiltFreeOverEfLoan = Math.max(0, gfSpent - guiltFree)
 
   return {
-    overspendTotal: Math.max(0, Math.round(input.overspendTotal ?? 0)),
-    bufferUsed: bufferSpent,
-    bufferOverEfLoan,
-    guiltFreeOverEfLoan,
-    guiltFreeBorrowed: bufferOverEfLoan,
-    plannedNeeds: {
-      label: BUDGET_TRACK_LABELS.plannedNeeds,
-      allowance: plannedNeeds,
-      used: needsUsed,
-      remaining: Math.max(0, plannedNeeds - needsUsed),
-      upcoming: needsUpcoming,
-      unscheduled: needsUnscheduled,
+    lineOverspend,
+    unplannedOverAllowance: Math.max(0, unplannedUsed - unplannedAllowance),
+    planned: {
+      label: BUDGET_TRACK_LABELS.planned,
+      allowance: plannedAllowance,
+      used: plannedUsed,
+      remaining: Math.max(0, plannedAllowance - plannedUsed),
+      upcoming,
+      unscheduled,
       emphasize: false,
-      barClass: 'bg-rose-500',
-      overspend: null,
+      barClass: 'bg-neutral-800 dark:bg-neutral-200',
+      overspendAmount: lineOverspend,
     },
-    buffer: {
-      label: BUDGET_TRACK_LABELS.buffer,
-      allowance: buffer,
-      used: bufferSpent,
-      remaining: Math.max(0, buffer - bufferSpent),
-      upcoming: 0,
-      unscheduled: 0,
-      emphasize: true,
-      barClass: 'bg-amber-500',
-      overspend: {
-        planned: nonNeg(input.needsOverspend),
-        unplanned: nonNeg(input.unplannedNeeds),
-      },
-    },
-    plannedWants: {
-      label: BUDGET_TRACK_LABELS.plannedWants,
-      allowance: plannedWants,
-      used: wantsUsed,
-      remaining: Math.max(0, plannedWants - wantsUsed),
-      upcoming: wantsUpcoming,
-      unscheduled: wantsUnscheduled,
-      emphasize: false,
-      barClass: 'bg-sky-500',
-      overspend: null,
-    },
-    guiltFree: {
-      label: BUDGET_TRACK_LABELS.guiltFree,
-      allowance: guiltFree,
-      used: gfSpent,
-      remaining: Math.max(0, guiltFree - gfSpent),
+    unplanned: {
+      label: BUDGET_TRACK_LABELS.unplanned,
+      allowance: unplannedAllowance,
+      used: unplannedUsed,
+      remaining: Math.max(0, unplannedAllowance - unplannedUsed),
       upcoming: 0,
       unscheduled: 0,
       emphasize: true,
       barClass: 'bg-emerald-500',
-      overspend: {
-        planned: nonNeg(input.wantsOverspend),
-        unplanned: nonNeg(input.unplannedWants),
-      },
+      overspendAmount: unplannedUsed,
     },
   }
 }
@@ -873,14 +644,10 @@ export function buildMonthBudgetProgress(input: {
 /** Placeholder so Month Budget cards reserve layout before data arrives. */
 export const EMPTY_MONTH_BUDGET_PROGRESS: MonthBudgetProgress =
   buildMonthBudgetProgress({
-    plannedNeeds: 0,
-    needsUsed: 0,
-    plannedWants: 0,
-    wantsUsed: 0,
-    buffer: 0,
-    guiltFree: 0,
-    bufferSpent: 0,
-    guiltFreeSpent: 0,
+    plannedAllowance: 0,
+    plannedUsed: 0,
+    unplannedAllowance: 0,
+    unplannedUsed: 0,
   })
 
 /** @deprecated Prefer MonthBudgetProgress.guiltFree */

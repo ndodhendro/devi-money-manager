@@ -6,6 +6,7 @@ import {
   sinkingInflowDeleteBlockReason,
 } from './bucketsApi'
 import { supabase } from './supabase'
+import { lastDayOfYearMonth } from './monthCursor'
 import type {
   Bucket,
   Category,
@@ -14,7 +15,6 @@ import type {
   Owner,
   TransactionWithCategory,
 } from './types'
-import { isBudgetGroup } from './types'
 import { noteOrDefault } from './format'
 
 function attachCategoryParents(
@@ -44,7 +44,6 @@ function attachCategoryParents(
       from_bucket_id: (row.from_bucket_id as string | null) ?? null,
       to_bucket_id: (row.to_bucket_id as string | null) ?? null,
       complete_later: row.complete_later === true,
-      budget_group: isBudgetGroup(row.budget_group) ? row.budget_group : null,
       sort_order: Number(row.sort_order ?? 0),
       category: withParent,
       from_bucket: fromBucket,
@@ -150,18 +149,8 @@ function isMissingBucketsSchema(message: string): boolean {
   )
 }
 
-function isMissingTxBudgetGroupColumn(message: string): boolean {
-  return message.toLowerCase().includes('budget_group')
-}
-
 function isMissingTxSortOrderColumn(message: string): boolean {
   return message.toLowerCase().includes('sort_order')
-}
-
-function migrateTxBudgetGroupHint(): Error {
-  return new Error(
-    'Run migrate_tx_estimate_budget_group.sql in Supabase to enable Needs/Wants on transactions',
-  )
 }
 
 function migrateTxSortOrderHint(): Error {
@@ -225,10 +214,6 @@ function validateInput(input: NewTransactionInput): void {
 }
 
 function toBaseRow(input: NewTransactionInput): Record<string, unknown> {
-  const budget_group =
-    input.type === 'expense' && isBudgetGroup(input.budget_group)
-      ? input.budget_group
-      : null
   const recurring_bill_id = input.recurring_bill_id ?? null
   if (input.type === 'transfer') {
     return {
@@ -242,7 +227,6 @@ function toBaseRow(input: NewTransactionInput): Record<string, unknown> {
       is_recurring: input.is_recurring,
       recurring_bill_id,
       complete_later: input.complete_later,
-      budget_group,
     }
   }
   return {
@@ -256,7 +240,6 @@ function toBaseRow(input: NewTransactionInput): Record<string, unknown> {
     is_recurring: input.is_recurring,
     recurring_bill_id,
     complete_later: input.complete_later,
-    budget_group,
   }
 }
 
@@ -289,9 +272,6 @@ function throwWriteError(
   error: { message: string },
   input: NewTransactionInput,
 ): never {
-  if (isMissingTxBudgetGroupColumn(error.message)) {
-    throw migrateTxBudgetGroupHint()
-  }
   if (isMissingTxSortOrderColumn(error.message)) {
     throw migrateTxSortOrderHint()
   }
@@ -455,6 +435,42 @@ export async function deleteTransaction(id: string): Promise<void> {
 
   const { error } = await supabase.from('transactions').delete().eq('id', id)
   if (error) throw new Error(error.message)
+}
+
+/** True when the month has a real (not Complete Later) transaction. */
+export async function monthHasPostedTransactions(
+  yearMonth: string,
+): Promise<boolean> {
+  const start = `${yearMonth}-01`
+  const end = lastDayOfYearMonth(yearMonth)
+  if (!end) return false
+  const { count, error } = await supabase
+    .from('transactions')
+    .select('id', { count: 'exact', head: true })
+    .gte('occurred_on', start)
+    .lte('occurred_on', end)
+    .eq('complete_later', false)
+  if (error) throw new Error(error.message)
+  return (count ?? 0) > 0
+}
+
+/** Delete Close Month transfers written on the last day of `yearMonth`. */
+export async function deleteCloseMonthTransfers(input: {
+  occurredOn: string
+  descriptions: string[]
+}): Promise<number> {
+  if (input.descriptions.length === 0) return 0
+  const { data, error } = await supabase
+    .from('transactions')
+    .select('id')
+    .eq('occurred_on', input.occurredOn)
+    .in('description', input.descriptions)
+  if (error) throw new Error(error.message)
+  const ids = (data ?? []).map((row) => String(row.id))
+  for (const id of ids) {
+    await deleteTransaction(id)
+  }
+  return ids.length
 }
 
 /** Unique recent notes for a category, scoped to the active profile. */

@@ -40,12 +40,10 @@ import {
   type CategoryUsage,
 } from '../lib/categoriesApi'
 import {
-  type BudgetGroup,
   type Category,
   type CategoryType,
 } from '../lib/types'
 import { isBlankSearch, matchesCategorySearch } from '../lib/listSearch'
-import { BudgetGroupBadge } from './BudgetGroupBadge'
 import { CollapseChevron } from './CollapseChevron'
 import { ConfirmDialog } from './ConfirmDialog'
 import { GroupedListFrame } from './GroupedListFrame'
@@ -85,7 +83,6 @@ export function CategoryManagePanel({
   const [orderedTree, setOrderedTree] = useState<CategoryTreeNode[]>([])
   const [name, setName] = useState('')
   const [formType, setFormType] = useState<CategoryType | ''>('')
-  const [budgetGroup, setBudgetGroup] = useState<BudgetGroup | ''>('')
   const [icon, setIcon] = useState('🏷️')
   /** '' = unset, '__main__' = new parent category, otherwise parent id */
   const [parentChoice, setParentChoice] = useState('')
@@ -93,9 +90,6 @@ export function CategoryManagePanel({
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editName, setEditName] = useState('')
   const [editIcon, setEditIcon] = useState('')
-  const [editBudgetGroup, setEditBudgetGroup] = useState<BudgetGroup | null>(
-    null,
-  )
   /** Set when editing a subcategory — current/new parent id (`null` = promote to main). */
   const [editParentId, setEditParentId] = useState<string | null>(null)
   const [editingIsSubcategory, setEditingIsSubcategory] = useState(false)
@@ -113,7 +107,6 @@ export function CategoryManagePanel({
   onViewChangeRef.current = onViewChange
   const parentRef = useRef<HTMLSelectElement>(null)
   const typeRef = useRef<HTMLSelectElement>(null)
-  const budgetRef = useRef<HTMLSelectElement>(null)
   const iconRef = useRef<HTMLInputElement>(null)
   const nameRef = useRef<HTMLInputElement>(null)
 
@@ -248,7 +241,7 @@ export function CategoryManagePanel({
         const children = parent.children.filter(
           (child) =>
             parentMatch ||
-            matchesCategorySearch(searchQuery, child, parent.budget_group),
+            matchesCategorySearch(searchQuery, child),
         )
         return { ...parent, children }
       })
@@ -296,7 +289,6 @@ export function CategoryManagePanel({
     setName('')
     setIcon('🏷️')
     setParentChoice('')
-    setBudgetGroup('')
     setFormType(allowTypeChange ? '' : type)
   }
 
@@ -319,11 +311,6 @@ export function CategoryManagePanel({
       parentRef.current?.focus()
       return
     }
-    if (resolvedType === 'expense' && !budgetGroup) {
-      showAppToast('Select needs or wants')
-      budgetRef.current?.focus()
-      return
-    }
     if (!icon.trim()) {
       showAppToast('Enter an icon')
       iconRef.current?.focus()
@@ -342,8 +329,6 @@ export function CategoryManagePanel({
         name: name.trim(),
         type: resolvedType,
         icon,
-        budget_group:
-          resolvedType === 'expense' ? (budgetGroup as BudgetGroup) : null,
         parent_id: isMain ? null : parentChoice,
       })
       resetAddForm()
@@ -379,13 +364,6 @@ export function CategoryManagePanel({
     setEditingId(cat.id)
     setEditName(cat.name)
     setEditIcon(cat.icon)
-    setEditBudgetGroup(
-      type === 'expense'
-        ? cat.budget_group === 'needs' || cat.budget_group === 'wants'
-          ? cat.budget_group
-          : 'needs'
-        : null,
-    )
     const isSub = Boolean(cat.parent_id)
     setEditingIsSubcategory(isSub)
     setEditParentId(cat.parent_id)
@@ -395,18 +373,11 @@ export function CategoryManagePanel({
     if (!editingId || !editName.trim()) return
     setSaving(true)
     try {
-      const parent = orderedTree.find((p) => p.id === editingId)
-      const isParentWithChildren = Boolean(parent && parent.children.length > 0)
-
       const nextParentId = editingIsSubcategory ? editParentId : undefined
 
       await renameCategory(editingId, {
         name: editName.trim(),
         icon: editIcon || '🏷️',
-        // Parents with children hide budget in the list; never wipe stored group.
-        ...(type === 'expense' && !isParentWithChildren
-          ? { budget_group: editBudgetGroup ?? 'needs' }
-          : {}),
         ...(nextParentId !== undefined ? { parent_id: nextParentId } : {}),
       })
 
@@ -557,18 +528,15 @@ export function CategoryManagePanel({
                         <SortableParentRow
                           key={cat.id}
                           cat={cat}
-                          categoryType={type}
                           expanded={
                             searchActive ? true : expandedIds.has(cat.id)
                           }
                           editingId={editingId}
                           editIcon={editIcon}
                           editName={editName}
-                          editBudgetGroup={editBudgetGroup}
                           editParentId={editParentId}
                           editingIsSubcategory={editingIsSubcategory}
                           parentOptions={parentOptions}
-                          editLeaf={cat.children.length === 0}
                           saving={saving}
                           reorderEnabled={!searchActive}
                           onToggleExpand={() => toggleExpand(cat.id)}
@@ -576,30 +544,8 @@ export function CategoryManagePanel({
                           onDelete={(cat) => setDeleteTarget(cat)}
                           onEditIconChange={setEditIcon}
                           onEditNameChange={setEditName}
-                          onEditBudgetGroupChange={setEditBudgetGroup}
                           onEditParentChange={(parentId) => {
                             setEditParentId(parentId)
-                            const parent = orderedTree.find((p) => p.id === parentId)
-                            if (
-                              parent?.budget_group === 'needs' ||
-                              parent?.budget_group === 'wants'
-                            ) {
-                              setEditBudgetGroup(parent.budget_group)
-                              return
-                            }
-                            const siblingGroups = (parent?.children ?? [])
-                              .filter((child) => child.id !== editingId)
-                              .map((child) => child.budget_group)
-                              .filter(
-                                (group): group is BudgetGroup =>
-                                  group === 'needs' || group === 'wants',
-                              )
-                            if (
-                              siblingGroups.length > 0 &&
-                              siblingGroups.every((group) => group === siblingGroups[0])
-                            ) {
-                              setEditBudgetGroup(siblingGroups[0])
-                            }
                           }}
                           onSaveEdit={saveEdit}
                           onCancelEdit={cancelEdit}
@@ -633,7 +579,6 @@ export function CategoryManagePanel({
                 const next = e.target.value as CategoryType | ''
                 setFormType(next)
                 setParentChoice('')
-                setBudgetGroup('')
                 if (next) onTypeChange?.(next)
               }}
               className="w-full rounded-lg bg-neutral-100 px-3 py-2 text-sm dark:bg-neutral-700 dark:text-neutral-100"
@@ -662,20 +607,6 @@ export function CategoryManagePanel({
                 </option>
               ))}
             </select>
-            {(allowTypeChange ? formType !== 'income' : type === 'expense') && (
-              <select
-                ref={budgetRef}
-                value={budgetGroup}
-                onChange={(e) =>
-                  setBudgetGroup(e.target.value as BudgetGroup | '')
-                }
-                className="w-[38%] shrink-0 rounded-lg bg-neutral-100 px-3 py-2 text-sm dark:bg-neutral-700 dark:text-neutral-100"
-              >
-                <option value="">Select One</option>
-                <option value="needs">Needs</option>
-                <option value="wants">Wants</option>
-              </select>
-            )}
           </div>
           <div className="flex gap-2">
             <input
@@ -760,16 +691,13 @@ export function CategoryManagePanel({
 
 function SortableParentRow({
   cat,
-  categoryType,
   expanded,
   editingId,
   editIcon,
   editName,
-  editBudgetGroup,
   editParentId,
   editingIsSubcategory,
   parentOptions,
-  editLeaf,
   saving,
   reorderEnabled,
   onToggleExpand,
@@ -777,7 +705,6 @@ function SortableParentRow({
   onDelete,
   onEditIconChange,
   onEditNameChange,
-  onEditBudgetGroupChange,
   onEditParentChange,
   onSaveEdit,
   onCancelEdit,
@@ -785,16 +712,13 @@ function SortableParentRow({
   sinkingCategoryIds,
 }: {
   cat: CategoryTreeNode
-  categoryType: CategoryType
   expanded: boolean
   editingId: string | null
   editIcon: string
   editName: string
-  editBudgetGroup: BudgetGroup | null
   editParentId: string | null
   editingIsSubcategory: boolean
   parentOptions: Category[]
-  editLeaf: boolean
   saving: boolean
   reorderEnabled: boolean
   onToggleExpand: () => void
@@ -802,7 +726,6 @@ function SortableParentRow({
   onDelete: (cat: Category) => void
   onEditIconChange: (v: string) => void
   onEditNameChange: (v: string) => void
-  onEditBudgetGroupChange: (v: BudgetGroup) => void
   onEditParentChange: (parentId: string | null) => void
   onSaveEdit: () => void
   onCancelEdit: () => void
@@ -848,12 +771,9 @@ function SortableParentRow({
         <EditRow
           icon={editIcon}
           name={editName}
-          budgetGroup={editBudgetGroup}
-          showBudgetGroup={categoryType === 'expense' && editLeaf}
           saving={saving}
           onIconChange={onEditIconChange}
           onNameChange={onEditNameChange}
-          onBudgetGroupChange={onEditBudgetGroupChange}
           onSave={onSaveEdit}
           onCancel={onCancelEdit}
         />
@@ -900,11 +820,6 @@ function SortableParentRow({
                   </span>
                 )}
               </p>
-              {cat.children.length === 0 && cat.budget_group && (
-                <p className="mt-0.5">
-                  <BudgetGroupBadge group={cat.budget_group} />
-                </p>
-              )}
             </div>
           </button>
           <EmojiButton
@@ -937,8 +852,6 @@ function SortableParentRow({
                     <EditRow
                       icon={editIcon}
                       name={editName}
-                      budgetGroup={editBudgetGroup}
-                      showBudgetGroup={categoryType === 'expense'}
                       showParentSelect={editingIsSubcategory}
                       disableParentSelect={
                         editingIsSubcategory && sinkingCategoryIds.has(child.id)
@@ -950,7 +863,6 @@ function SortableParentRow({
                       saving={saving}
                       onIconChange={onEditIconChange}
                       onNameChange={onEditNameChange}
-                      onBudgetGroupChange={onEditBudgetGroupChange}
                       onParentChange={onEditParentChange}
                       onSave={onSaveEdit}
                       onCancel={onCancelEdit}
@@ -1029,11 +941,6 @@ function SortableChildRow({
             {child.icon} {child.name}
           </span>
           {linkedToSinkingFund ? <SinkingFundLabel /> : null}
-          {child.budget_group ? (
-            <span className="shrink-0 align-middle">
-              <BudgetGroupBadge group={child.budget_group} />
-            </span>
-          ) : null}
         </span>
       </div>
       <span className="flex shrink-0 gap-0.5">
@@ -1077,8 +984,6 @@ function EmojiButton({
 function EditRow({
   icon,
   name,
-  budgetGroup,
-  showBudgetGroup = false,
   showParentSelect = false,
   disableParentSelect = false,
   parentId = null,
@@ -1086,15 +991,12 @@ function EditRow({
   saving,
   onIconChange,
   onNameChange,
-  onBudgetGroupChange,
   onParentChange,
   onSave,
   onCancel,
 }: {
   icon: string
   name: string
-  budgetGroup: BudgetGroup | null
-  showBudgetGroup?: boolean
   showParentSelect?: boolean
   disableParentSelect?: boolean
   parentId?: string | null
@@ -1102,7 +1004,6 @@ function EditRow({
   saving: boolean
   onIconChange: (v: string) => void
   onNameChange: (v: string) => void
-  onBudgetGroupChange: (v: BudgetGroup) => void
   onParentChange?: (parentId: string | null) => void
   onSave: () => void
   onCancel: () => void
@@ -1164,19 +1065,6 @@ function EditRow({
           ))}
         </select>
       ) : null}
-      {showBudgetGroup && (
-        <select
-          value={budgetGroup ?? 'needs'}
-          onChange={(e) =>
-            onBudgetGroupChange(e.target.value as BudgetGroup)
-          }
-          className="w-full rounded-lg bg-neutral-100 px-2 py-1.5 text-sm dark:bg-neutral-700 dark:text-neutral-100"
-          aria-label="Needs or wants"
-        >
-          <option value="needs">Needs</option>
-          <option value="wants">Wants</option>
-        </select>
-      )}
     </div>
   )
 }

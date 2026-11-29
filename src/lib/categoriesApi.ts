@@ -1,26 +1,13 @@
 import { supabase } from './supabase'
 import { notifyRecurringBillsChanged } from './recurringBillsEvents'
-import type { BudgetGroup, Category, CategoryType } from './types'
+import type { Category, CategoryType } from './types'
 
 export interface AddCategoryInput {
   name: string
   type: CategoryType
   icon?: string
-  budget_group?: BudgetGroup | null
   parent_id?: string | null
   sort_order?: number
-}
-
-function normalizeBudgetGroup(
-  type: CategoryType,
-  budgetGroup: BudgetGroup | null | undefined,
-): BudgetGroup | null {
-  return type === 'expense' ? (budgetGroup ?? null) : null
-}
-
-function mapBudgetGroup(value: unknown): BudgetGroup | null {
-  if (value === 'needs' || value === 'wants') return value
-  return null
 }
 
 function mapCategory(row: Record<string, unknown>): Category {
@@ -28,7 +15,6 @@ function mapCategory(row: Record<string, unknown>): Category {
     id: String(row.id),
     name: String(row.name),
     type: row.type as CategoryType,
-    budget_group: mapBudgetGroup(row.budget_group),
     icon: String(row.icon ?? '🏷️'),
     sort_order: Number(row.sort_order ?? 0),
     is_active: Boolean(row.is_active),
@@ -68,7 +54,6 @@ async function findInactiveCategoryMatches(input: {
   type: CategoryType
   name: string
   icon: string
-  budget_group: BudgetGroup | null
   parent_id: string | null
 }): Promise<Category[]> {
   let query = supabase
@@ -83,14 +68,6 @@ async function findInactiveCategoryMatches(input: {
     query = query.eq('parent_id', input.parent_id)
   } else {
     query = query.is('parent_id', null)
-  }
-
-  if (input.type === 'expense') {
-    if (input.budget_group) {
-      query = query.eq('budget_group', input.budget_group)
-    } else {
-      query = query.is('budget_group', null)
-    }
   }
 
   const { data, error } = await query
@@ -115,13 +92,12 @@ export async function addCategory(input: AddCategoryInput): Promise<void> {
 
   const icon = input.icon || '🏷️'
   const parent_id = input.parent_id || null
-  const budget_group = normalizeBudgetGroup(input.type, input.budget_group)
   const sortOrder = input.sort_order ?? (await nextCategorySortOrder())
 
   if (parent_id) {
     const { data: parent, error: parentError } = await supabase
       .from('categories')
-      .select('id, is_active, budget_group')
+      .select('id, is_active')
       .eq('id', parent_id)
       .maybeSingle()
     if (parentError) throw parentError
@@ -135,7 +111,6 @@ export async function addCategory(input: AddCategoryInput): Promise<void> {
     type: input.type,
     name,
     icon,
-    budget_group,
     parent_id,
   })
 
@@ -151,7 +126,6 @@ export async function addCategory(input: AddCategoryInput): Promise<void> {
   const { error } = await supabase.from('categories').insert({
     name,
     type: input.type,
-    budget_group,
     icon,
     sort_order: sortOrder,
     parent_id,
@@ -370,13 +344,6 @@ export async function deleteCategory(
     await reassignCategoryUsage(id, reassignToId)
   }
 
-  const { data: current, error: currentError } = await supabase
-    .from('categories')
-    .select('parent_id')
-    .eq('id', id)
-    .maybeSingle()
-  if (currentError) throw currentError
-
   const { error } = await supabase
     .from('categories')
     .update({ is_active: false })
@@ -389,8 +356,6 @@ export async function deleteCategory(
   } catch {
     // Buckets migration may be missing — category delete still succeeds.
   }
-
-  await ensureLeafParentBudgetGroup(current?.parent_id)
 }
 
 /** @deprecated use deleteCategory */
@@ -429,7 +394,6 @@ export async function renameCategory(
   patch: {
     name?: string
     icon?: string
-    budget_group?: BudgetGroup | null
     /** Move subcategory under another main parent, or `null` to promote to main. */
     parent_id?: string | null
   },
@@ -466,9 +430,6 @@ export async function renameCategory(
     ...(patch.name != null ? { name: patch.name.trim() } : {}),
     ...(patch.icon != null ? { icon: patch.icon } : {}),
   }
-  if (patch.budget_group !== undefined) {
-    update.budget_group = patch.budget_group
-  }
 
   if (patch.parent_id !== undefined) {
     const nextParentId = patch.parent_id
@@ -479,7 +440,7 @@ export async function renameCategory(
     if (nextParentId) {
       const { data: parent, error: parentError } = await supabase
         .from('categories')
-        .select('id, type, parent_id, is_active, budget_group')
+        .select('id, type, parent_id, is_active')
         .eq('id', nextParentId)
         .maybeSingle()
       if (parentError) throw parentError
@@ -492,15 +453,6 @@ export async function renameCategory(
       }
       if (!parent.is_active) {
         await showCategory(nextParentId)
-      }
-      // Needs vs Wants Plan progress follows the new parent, not the old stamp.
-      if (nextParentId !== current.parent_id && current.type === 'expense') {
-        const inherited = await inheritBudgetGroupFromParent(
-          id,
-          nextParentId,
-          parent.budget_group,
-        )
-        if (inherited) update.budget_group = inherited
       }
     }
 
@@ -533,7 +485,6 @@ export async function renameCategory(
   }
 
   if (parentMoved) {
-    await ensureLeafParentBudgetGroup(previousParentId)
     const { reparentSinkingForSubcategoryMove } = await import('./bucketsApi')
     await reparentSinkingForSubcategoryMove(
       id,
@@ -541,59 +492,13 @@ export async function renameCategory(
     )
   }
 
-  if (
-    parentMoved ||
-    patch.name != null ||
-    patch.icon != null ||
-    patch.budget_group !== undefined
-  ) {
+  if (parentMoved || patch.name != null || patch.icon != null) {
     const { syncBucketFromCategory } = await import('./bucketsApi')
-    const group =
-      update.budget_group === 'needs' || update.budget_group === 'wants'
-        ? update.budget_group
-        : patch.budget_group
     await syncBucketFromCategory(id, {
       name: patch.name,
       icon: patch.icon,
-      budget_group: group,
     })
   }
-}
-
-/**
- * Keep Needs/Wants/Savings visible on an expense main category once it has
- * no active children. Preserves an existing budget_group; only fills null.
- */
-async function ensureLeafParentBudgetGroup(
-  parentId: string | null | undefined,
-): Promise<void> {
-  if (!parentId) return
-
-  const { data: parent, error } = await supabase
-    .from('categories')
-    .select('id, type, parent_id, budget_group')
-    .eq('id', parentId)
-    .maybeSingle()
-  if (error) throw error
-  if (!parent || parent.parent_id) return
-  if (parent.type !== 'expense') return
-
-  const { count, error: countError } = await supabase
-    .from('categories')
-    .select('id', { count: 'exact', head: true })
-    .eq('parent_id', parentId)
-    .eq('is_active', true)
-  if (countError) throw countError
-  if ((count ?? 0) > 0) return
-
-  // Already has a group — list UI will show it now that there are no children.
-  if (parent.budget_group != null) return
-
-  const { error: updateError } = await supabase
-    .from('categories')
-    .update({ budget_group: 'needs' })
-    .eq('id', parentId)
-  if (updateError) throw updateError
 }
 
 async function nextSortOrderUnderParent(
@@ -610,38 +515,6 @@ async function nextSortOrderUnderParent(
   const { data, error } = await query.maybeSingle()
   if (error) throw error
   return Number(data?.sort_order ?? 0) + 1
-}
-
-/**
- * When a subcategory moves, copy Needs/Wants from the destination parent.
- * If the parent has no group (common once it has children), use a unanimous
- * sibling group so Plan sinking progress follows the new family.
- */
-async function inheritBudgetGroupFromParent(
-  subcategoryId: string,
-  nextParentId: string,
-  parentBudgetGroup: unknown,
-): Promise<'needs' | 'wants' | null> {
-  if (parentBudgetGroup === 'needs' || parentBudgetGroup === 'wants') {
-    return parentBudgetGroup
-  }
-  const { data: siblings, error } = await supabase
-    .from('categories')
-    .select('id, budget_group')
-    .eq('parent_id', nextParentId)
-    .eq('is_active', true)
-  if (error) throw error
-  const groups = (siblings ?? [])
-    .filter((row) => row.id !== subcategoryId)
-    .map((row) => row.budget_group)
-    .filter(
-      (group): group is 'needs' | 'wants' =>
-        group === 'needs' || group === 'wants',
-    )
-  if (groups.length === 0) return null
-  const first = groups[0]
-  if (groups.every((group) => group === first)) return first
-  return null
 }
 
 /** Update sort_order berurutan sesuai array id. */

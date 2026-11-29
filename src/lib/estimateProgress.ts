@@ -1,12 +1,8 @@
 import {
-  budgetGroupOfActiveSinkingTransfer,
-  budgetGroupOfEstimate,
-  budgetGroupOfTransferTo,
-  countsTowardPlannedNeedsWants,
-  isPlannedNeedsSchedule,
+  isPlannedMonthBill,
+  isPlannedSinkingTransfer,
   type BucketBudgetRef,
 } from './freeWants'
-import { budgetGroupOfTx } from './moneyPlan'
 import {
   effectiveAmount,
   estimatePlannedOccurrenceCount,
@@ -18,12 +14,7 @@ import {
   type RecurringBillLog,
   type RecurringBillMonthOverride,
 } from './recurringBillsApi'
-import type {
-  BudgetGroup,
-  Category,
-  Owner,
-  TransactionWithCategory,
-} from './types'
+import type { Category, Owner, TransactionWithCategory } from './types'
 
 export type EstimateProgressStatus = 'under' | 'on_track' | 'over'
 
@@ -40,7 +31,6 @@ export interface EstimateProgressRow {
   billId: string
   name: string
   icon: string
-  group: BudgetGroup
   planned: number
   actual: number
   /** Actual spend attributed to Ndod (suami) on this estimate line. */
@@ -121,11 +111,10 @@ export function transactionsForEstimateBill(
   bill: RecurringBill,
   transactions: TransactionWithCategory[],
   categoriesById: Map<string, Category>,
-  bucketsById: Map<string, BucketBudgetRef>,
+  _bucketsById: Map<string, BucketBudgetRef>,
   options?: EstimateBillMatchOptions,
 ): TransactionWithCategory[] {
   const matched: TransactionWithCategory[] = []
-  const billGroup = budgetGroupOfEstimate(bill, categoriesById, bucketsById)
   const checkingIds = options?.checkingBucketIds
   const exclude = options?.excludeTxIds
   const dueBillIdByTxId = options?.dueBillIdByTxId
@@ -152,7 +141,6 @@ export function transactionsForEstimateBill(
       if (tx.is_recurring) {
         if (!bill.is_recurring) continue
         if (!tx.category_id || !ids.has(tx.category_id)) continue
-        if (budgetGroupOfTx(tx) !== billGroup) continue
         if (!notesMatchEstimate(bill.name, tx.description)) continue
         matched.push(tx)
         continue
@@ -161,7 +149,6 @@ export function transactionsForEstimateBill(
       if (bill.is_recurring) continue
       // Non-recurring estimate: pool Quick Add by subcategory (and children).
       if (!tx.category_id || !ids.has(tx.category_id)) continue
-      if (budgetGroupOfTx(tx) !== billGroup) continue
       matched.push(tx)
     }
     return matched
@@ -246,46 +233,11 @@ export function allocateOverspendBySpender(
   return { suami, istri: safeOver - suami }
 }
 
-function billMatchesPlannedNeeds(
+function billMatchesPlanned(
   bill: RecurringBill,
-  categoriesById: Map<string, Category>,
   bucketsById: Map<string, BucketBudgetRef>,
 ): boolean {
-  if (!isPlannedNeedsSchedule(bill)) return false
-  if (bill.type === 'expense') {
-    return budgetGroupOfEstimate(bill, categoriesById) === 'needs'
-  }
-  if (bill.type === 'transfer') {
-    return (
-      budgetGroupOfActiveSinkingTransfer(
-        bill.to_bucket_id,
-        bucketsById,
-        categoriesById,
-      ) === 'needs'
-    )
-  }
-  return false
-}
-
-function billMatchesCommittedWants(
-  bill: RecurringBill,
-  categoriesById: Map<string, Category>,
-  bucketsById: Map<string, BucketBudgetRef>,
-): boolean {
-  if (!isPlannedNeedsSchedule(bill)) return false
-  if (bill.type === 'expense') {
-    return budgetGroupOfEstimate(bill, categoriesById) === 'wants'
-  }
-  if (bill.type === 'transfer') {
-    return (
-      budgetGroupOfActiveSinkingTransfer(
-        bill.to_bucket_id,
-        bucketsById,
-        categoriesById,
-      ) === 'wants'
-    )
-  }
-  return false
+  return isPlannedMonthBill(bill, bucketsById)
 }
 
 /**
@@ -311,27 +263,7 @@ export function buildEstimateProgressRows(input: {
   const rows: EstimateProgressRow[] = []
 
   for (const bill of input.bills) {
-    if (!bill.is_active) continue
-
-    let group: BudgetGroup | null = null
-    if (
-      billMatchesPlannedNeeds(
-        bill,
-        input.categoriesById,
-        input.bucketsById,
-      )
-    ) {
-      group = 'needs'
-    } else if (
-      billMatchesCommittedWants(
-        bill,
-        input.categoriesById,
-        input.bucketsById,
-      )
-    ) {
-      group = 'wants'
-    }
-    if (!group) continue
+    if (!billMatchesPlanned(bill, input.bucketsById)) continue
 
     const override = input.overridesByBillId.get(bill.id)
     const count = estimatePlannedOccurrenceCount(
@@ -372,7 +304,6 @@ export function buildEstimateProgressRows(input: {
       billId: bill.id,
       name: bill.name,
       icon: cat?.icon ?? bucket?.icon ?? '🏷️',
-      group,
       planned,
       actual,
       actualSuami: byOwner.suami,
@@ -385,40 +316,17 @@ export function buildEstimateProgressRows(input: {
   return rows
 }
 
-type MonthBudgetEstimateCandidate = {
-  bill: RecurringBill
-  group: BudgetGroup
-}
-
 function monthBudgetEstimateCandidates(
   bills: RecurringBill[],
-  categoriesById: Map<string, Category>,
+  _categoriesById: Map<string, Category>,
   bucketsById: Map<string, EstimateBucketRef>,
-): MonthBudgetEstimateCandidate[] {
-  const out: MonthBudgetEstimateCandidate[] = []
-  for (const bill of bills) {
-    if (!bill.is_active) continue
-    if (!countsTowardPlannedNeedsWants(bill, bucketsById.values())) continue
-    let group: BudgetGroup | null = null
-    if (bill.type === 'expense') {
-      group = budgetGroupOfEstimate(bill, categoriesById)
-    } else if (bill.type === 'transfer') {
-      group = budgetGroupOfActiveSinkingTransfer(
-        bill.to_bucket_id,
-        bucketsById,
-        categoriesById,
-      )
-    }
-    if (group === 'needs' || group === 'wants') {
-      out.push({ bill, group })
-    }
-  }
+): RecurringBill[] {
+  const out = bills.filter((bill) => isPlannedMonthBill(bill, bucketsById))
   out.sort((a, b) => {
-    if (a.group !== b.group) return a.group === 'needs' ? -1 : 1
-    const sortA = a.bill.sort_order ?? 0
-    const sortB = b.bill.sort_order ?? 0
+    const sortA = a.sort_order ?? 0
+    const sortB = b.sort_order ?? 0
     if (sortA !== sortB) return sortA - sortB
-    return a.bill.name.localeCompare(b.bill.name, 'en', { sensitivity: 'base' })
+    return a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })
   })
   return out
 }
@@ -448,7 +356,7 @@ export function buildMonthBudgetEstimateRows(input: {
     dueBillIdByTxId: input.dueBillIdByTxId,
   }
 
-  for (const { bill, group } of monthBudgetEstimateCandidates(
+  for (const bill of monthBudgetEstimateCandidates(
     input.bills,
     input.categoriesById,
     input.bucketsById,
@@ -487,7 +395,6 @@ export function buildMonthBudgetEstimateRows(input: {
       billId: bill.id,
       name,
       icon: cat?.icon ?? bucket?.icon ?? '🏷️',
-      group,
       planned,
       actual,
       actualSuami: byOwner.suami,
@@ -498,7 +405,6 @@ export function buildMonthBudgetEstimateRows(input: {
   }
 
   rows.sort((a, b) => {
-    if (a.group !== b.group) return a.group === 'needs' ? -1 : 1
     if (a.status !== b.status) {
       const rank = { over: 0, on_track: 1, under: 2 }
       return rank[a.status] - rank[b.status]
@@ -509,16 +415,11 @@ export function buildMonthBudgetEstimateRows(input: {
   return rows
 }
 
-export type BudgetUsedSplit = {
-  needs: number
-  wants: number
-}
-
-/** Month Budget used, cut by source so the three rows do not overlap. */
+/** Month Budget used, cut by source so the rows do not overlap. */
 export type BudgetUsedBySource = {
-  estimates: BudgetUsedSplit
-  unplanned: BudgetUsedSplit
-  sinking: BudgetUsedSplit
+  estimates: number
+  unplanned: number
+  sinking: number
 }
 
 export const BUDGET_USED_SOURCE_LABELS = {
@@ -528,8 +429,8 @@ export const BUDGET_USED_SOURCE_LABELS = {
   spend: 'Estimates and Unplanned',
 } as const
 
-function emptyBudgetUsedSplit(): BudgetUsedSplit {
-  return { needs: 0, wants: 0 }
+function emptyBudgetUsed(): BudgetUsedBySource {
+  return { estimates: 0, unplanned: 0, sinking: 0 }
 }
 
 function isDueItemTx(
@@ -559,9 +460,7 @@ export function computeBudgetUsedBySource(input: {
   checkingBucketIds: Set<string>
   dueBillIdByTxId?: Map<string, string>
 }): BudgetUsedBySource {
-  const estimates = emptyBudgetUsedSplit()
-  const unplanned = emptyBudgetUsedSplit()
-  const sinking = emptyBudgetUsedSplit()
+  const totals = emptyBudgetUsed()
   const assignedTxIds = new Set<string>()
   const matchOpts = {
     mainCheckingOnly: true as const,
@@ -569,7 +468,7 @@ export function computeBudgetUsedBySource(input: {
     dueBillIdByTxId: input.dueBillIdByTxId,
   }
 
-  for (const { bill, group } of monthBudgetEstimateCandidates(
+  for (const bill of monthBudgetEstimateCandidates(
     input.bills,
     input.categoriesById,
     input.bucketsById,
@@ -590,8 +489,8 @@ export function computeBudgetUsedBySource(input: {
     )
     for (const tx of matched) {
       assignedTxIds.add(tx.id)
-      if (tx.type === 'expense') estimates[group] += tx.amount
-      else if (tx.type === 'transfer') sinking[group] += tx.amount
+      if (tx.type === 'expense') totals.estimates += tx.amount
+      else if (tx.type === 'transfer') totals.sinking += tx.amount
     }
   }
 
@@ -600,60 +499,30 @@ export function computeBudgetUsedBySource(input: {
     if (tx.type === 'expense') {
       if (!isMainOrCheckingExpenseTx(tx, input.checkingBucketIds)) continue
       if (isDueItemTx(tx, input.dueBillIdByTxId)) continue
-      const group = budgetGroupOfTx(tx)
-      if (group !== 'needs' && group !== 'wants') continue
       if (!tx.category_id) continue
-      unplanned[group] += tx.amount
+      totals.unplanned += tx.amount
       continue
     }
     if (tx.type !== 'transfer') continue
     if (!isFromMainOrChecking(tx, input.checkingBucketIds)) continue
     if (isDueItemTx(tx, input.dueBillIdByTxId)) continue
-    const group = budgetGroupOfTransferTo(
-      tx.to_bucket_id,
-      input.bucketsById,
-      input.categoriesById,
-    )
-    if (group !== 'needs' && group !== 'wants') continue
-    sinking[group] += tx.amount
+    if (!isPlannedSinkingTransfer(tx.to_bucket_id, input.bucketsById)) continue
+    totals.sinking += tx.amount
   }
 
-  return { estimates, unplanned, sinking }
-}
-
-export function budgetUsedGroupTotal(
-  source: BudgetUsedBySource,
-  group: BudgetGroup,
-): number {
-  return (
-    source.estimates[group] + source.unplanned[group] + source.sinking[group]
-  )
+  return totals
 }
 
 export function budgetUsedGrandTotal(source: BudgetUsedBySource): number {
-  return (
-    budgetUsedGroupTotal(source, 'needs') +
-    budgetUsedGroupTotal(source, 'wants')
-  )
-}
-
-/** Estimates + Unplanned for one Needs/Wants side (excludes Sinking Funds). */
-export function budgetUsedSpendGroupTotal(
-  source: BudgetUsedBySource,
-  group: BudgetGroup,
-): number {
-  return source.estimates[group] + source.unplanned[group]
+  return source.estimates + source.unplanned + source.sinking
 }
 
 export function budgetUsedSpendTotal(source: BudgetUsedBySource): number {
-  return (
-    budgetUsedSpendGroupTotal(source, 'needs') +
-    budgetUsedSpendGroupTotal(source, 'wants')
-  )
+  return source.estimates + source.unplanned
 }
 
 export function budgetUsedSinkingTotal(source: BudgetUsedBySource): number {
-  return source.sinking.needs + source.sinking.wants
+  return source.sinking
 }
 
 function addTrackDemand(
@@ -682,11 +551,9 @@ export function monthBudgetFlexibleTrackDemandByTxId(input: {
   checkingBucketIds: Set<string>
   dueBillIdByTxId?: Map<string, string>
 }): {
-  bufferByTxId: Map<string, number>
-  guiltFreeByTxId: Map<string, number>
+  lineExcessByTxId: Map<string, number>
 } {
-  const bufferByTxId = new Map<string, number>()
-  const guiltFreeByTxId = new Map<string, number>()
+  const lineExcessByTxId = new Map<string, number>()
   const assignedTxIds = new Set<string>()
   const matchOpts = {
     mainCheckingOnly: true as const,
@@ -694,7 +561,7 @@ export function monthBudgetFlexibleTrackDemandByTxId(input: {
     dueBillIdByTxId: input.dueBillIdByTxId,
   }
 
-  for (const { bill, group } of monthBudgetEstimateCandidates(
+  for (const bill of monthBudgetEstimateCandidates(
     input.bills,
     input.categoriesById,
     input.bucketsById,
@@ -720,16 +587,15 @@ export function monthBudgetFlexibleTrackDemandByTxId(input: {
     const actual = matched.reduce((sum, tx) => sum + tx.amount, 0)
     if (actual <= planned) continue
 
-    const demandMap = group === 'needs' ? bufferByTxId : guiltFreeByTxId
     const oldestFirst = [...matched].sort(compareTransactionsChrono)
     let remaining = planned
     for (const tx of oldestFirst) {
       if (remaining <= 0) {
-        addTrackDemand(demandMap, tx.id, tx.amount)
+        addTrackDemand(lineExcessByTxId, tx.id, tx.amount)
         continue
       }
       if (tx.amount > remaining) {
-        addTrackDemand(demandMap, tx.id, tx.amount - remaining)
+        addTrackDemand(lineExcessByTxId, tx.id, tx.amount - remaining)
         remaining = 0
         continue
       }
@@ -737,7 +603,7 @@ export function monthBudgetFlexibleTrackDemandByTxId(input: {
     }
   }
 
-  return { bufferByTxId, guiltFreeByTxId }
+  return { lineExcessByTxId }
 }
 
 /**
@@ -823,12 +689,8 @@ export function monthBudgetOverspendTransactionIds(input: {
   checkingBucketIds: Set<string>
   dueBillIdByTxId?: Map<string, string>
 }): Set<string> {
-  const { bufferByTxId, guiltFreeByTxId } =
-    monthBudgetFlexibleTrackDemandByTxId(input)
-  const ids = new Set<string>()
-  for (const id of bufferByTxId.keys()) ids.add(id)
-  for (const id of guiltFreeByTxId.keys()) ids.add(id)
-  return ids
+  const { lineExcessByTxId } = monthBudgetFlexibleTrackDemandByTxId(input)
+  return new Set(lineExcessByTxId.keys())
 }
 
 /**
@@ -850,20 +712,7 @@ export function overspendTransactionIds(input: {
 
   for (const bill of input.bills) {
     if (!bill.is_active) continue
-    if (
-      !billMatchesPlannedNeeds(
-        bill,
-        input.categoriesById,
-        input.bucketsById,
-      ) &&
-      !billMatchesCommittedWants(
-        bill,
-        input.categoriesById,
-        input.bucketsById,
-      )
-    ) {
-      continue
-    }
+    if (!billMatchesPlanned(bill, input.bucketsById)) continue
 
     const override = input.overridesByBillId.get(bill.id)
     const count = estimatePlannedOccurrenceCount(
@@ -904,13 +753,9 @@ export function overspendTransactionIds(input: {
 }
 
 /** Sum of per-line actual capped at planned (Month Budget Planned used). */
-export function sumCappedEstimateActual(
-  rows: EstimateProgressRow[],
-  group: BudgetGroup,
-): number {
+export function sumCappedEstimateActual(rows: EstimateProgressRow[]): number {
   let sum = 0
   for (const row of rows) {
-    if (row.group !== group) continue
     sum += Math.min(row.actual, row.planned)
   }
   return sum
@@ -977,7 +822,7 @@ export function upcomingExpenseAmountByBillId(input: {
   today: string
 }): Map<string, number> {
   const byBillId = new Map<string, number>()
-  for (const { bill } of monthBudgetEstimateCandidates(
+  for (const bill of monthBudgetEstimateCandidates(
     input.bills,
     input.categoriesById,
     input.bucketsById,
@@ -1034,11 +879,9 @@ export function upcomingEstimateProgressAmountByBillId(input: {
 export function sumCappedUpcomingOnRows(
   rows: EstimateProgressRow[],
   upcomingByBillId: Map<string, number>,
-  group: BudgetGroup,
 ): number {
   let sum = 0
   for (const row of rows) {
-    if (row.group !== group) continue
     const upcoming = upcomingByBillId.get(row.billId) ?? 0
     if (upcoming <= 0) continue
     const room = Math.max(0, row.planned - row.actual)
@@ -1054,12 +897,10 @@ export function sumCappedUpcomingOnRows(
 export function sumUnscheduledEstimateRemaining(
   rows: EstimateProgressRow[],
   bills: RecurringBill[],
-  group: BudgetGroup,
 ): number {
   const byId = new Map(bills.map((bill) => [bill.id, bill] as const))
   let sum = 0
   for (const row of rows) {
-    if (row.group !== group) continue
     const bill = byId.get(row.billId)
     if (!bill || bill.is_recurring) continue
     sum += Math.max(0, row.planned - row.actual)
@@ -1068,13 +909,9 @@ export function sumUnscheduledEstimateRemaining(
 }
 
 /** Sum of per-line overspend (actual − planned when positive). */
-export function sumEstimateOverspend(
-  rows: EstimateProgressRow[],
-  group?: BudgetGroup,
-): number {
+export function sumEstimateOverspend(rows: EstimateProgressRow[]): number {
   let sum = 0
   for (const row of rows) {
-    if (group != null && row.group !== group) continue
     if (row.actual > row.planned) sum += row.actual - row.planned
   }
   return sum
@@ -1146,13 +983,11 @@ export function listMonthBudgetUpcomingItems(input: {
   logByOccurrenceKey: Map<string, RecurringBillLog>
   yearMonth: string
   today: string
-  group: BudgetGroup
   limit?: number
 }): MonthBudgetProjectionItem[] {
   const billById = new Map(input.bills.map((bill) => [bill.id, bill] as const))
   const items: MonthBudgetProjectionItem[] = []
   for (const row of input.estimateRows) {
-    if (row.group !== input.group) continue
     const bill = billById.get(row.billId)
     if (!bill || !bill.is_recurring) continue
     const override = input.overridesByBillId.get(bill.id)
@@ -1200,13 +1035,11 @@ export function listMonthBudgetUpcomingItems(input: {
 export function listMonthBudgetUnscheduledItems(input: {
   estimateRows: EstimateProgressRow[]
   bills: RecurringBill[]
-  group: BudgetGroup
   limit?: number
 }): MonthBudgetProjectionItem[] {
   const billById = new Map(input.bills.map((bill) => [bill.id, bill] as const))
   const items: MonthBudgetProjectionItem[] = []
   for (const row of input.estimateRows) {
-    if (row.group !== input.group) continue
     const bill = billById.get(row.billId)
     if (!bill || bill.is_recurring) continue
     const amount = Math.max(0, row.planned - row.actual)

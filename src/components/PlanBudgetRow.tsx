@@ -1,10 +1,9 @@
 import { formatPctLabel, formatRupiah } from '../lib/format'
 import type { MoneyPlanBucket } from '../lib/moneyPlan'
-import type { BudgetGroup, Circle, Owner } from '../lib/types'
+import type { Circle, Owner } from '../lib/types'
 import { isCircle, isOwner } from '../lib/types'
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { BudgetGroupBadge } from './BudgetGroupBadge'
 import { CircleBadge } from './CircleBadge'
 import { OwnerBadge } from './OwnerBadge'
 
@@ -101,7 +100,6 @@ export type PlanBudgetDetailStack = {
   childIcon?: string | null
   childName?: string | null
   note?: string | null
-  budgetGroup?: BudgetGroup | null
   owner?: Owner | null
   circle?: Circle | null
   isTransfer?: boolean
@@ -418,7 +416,7 @@ export function PlanBudgetRow({
   const amountNode =
     headlineAmount ??
     (showMetrics ? (
-      <p className="shrink-0 text-right text-xs leading-none text-neutral-500">
+      <p className="min-w-0 flex-1 text-right text-xs leading-snug text-neutral-500">
         <span className="font-semibold text-neutral-700 dark:text-neutral-200">
           {formatRupiah(bucket.actual)}
         </span>
@@ -432,7 +430,6 @@ export function PlanBudgetRow({
 
   const stackChild = detailStack?.childName?.trim() || null
   const stackNote = detailStack?.note?.trim() || null
-  const stackGroup = detailStack?.budgetGroup ?? null
   const stackOwner = isOwner(detailStack?.owner) ? detailStack.owner : 'suami'
   const stackCircle = isCircle(detailStack?.circle)
     ? detailStack.circle
@@ -493,24 +490,16 @@ export function PlanBudgetRow({
               )}
               <CircleBadge circle={stackCircle} size="inline" />
             </div>
-            {stackGroup || showCeilingOnGroupRow ? (
+            {showCeilingOnGroupRow ? (
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3">
-                {stackGroup ? (
-                  <p className="truncate text-left text-xs leading-none">
-                    <BudgetGroupBadge group={stackGroup} />
-                  </p>
-                ) : (
-                  <span className="invisible truncate text-xs leading-none">
-                    .
-                  </span>
-                )}
-                {showCeilingOnGroupRow ? (
-                  <p
-                    className={`shrink-0 text-right text-xs font-semibold tabular-nums whitespace-nowrap ${ceilingStatusColor}`}
-                  >
-                    {ceilingStatusText}
-                  </p>
-                ) : null}
+                <span className="invisible truncate text-xs leading-none">
+                  .
+                </span>
+                <p
+                  className={`shrink-0 text-right text-xs font-semibold tabular-nums whitespace-nowrap ${ceilingStatusColor}`}
+                >
+                  {ceilingStatusText}
+                </p>
               </div>
             ) : null}
             {alertHint ? (
@@ -521,38 +510,31 @@ export function PlanBudgetRow({
           </div>
         ) : (
           <div className="min-w-0 flex-1">
-            <div className="flex items-baseline justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-neutral-800 dark:text-neutral-100">
-                  {bucket.label}
-                </p>
-              </div>
+            <div className="flex items-start justify-between gap-2">
+              <p className="shrink-0 text-sm font-medium text-neutral-800 dark:text-neutral-100">
+                {bucket.label}
+              </p>
               {amountNode}
             </div>
             {splitProjectionRows && ceilingStatusUnderTitle ? (
               <div className="mt-0.5 space-y-0.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <p className="min-w-0 text-[11px] text-neutral-400">
-                    {upcomingNode}
-                  </p>
-                  {ceilingOver || (!projectedStatusText && ceilingStatusText) ? (
-                    <p
-                      className={`shrink-0 text-right text-[11px] font-semibold tabular-nums whitespace-nowrap ${ceilingStatusColor}`}
-                    >
-                      {ceilingStatusText}
-                    </p>
-                  ) : null}
+                <div className="min-w-0 text-[11px] text-neutral-400">
+                  {upcomingNode}
                 </div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <p className="min-w-0 text-[11px] text-neutral-400">
-                    {unscheduledNode}
-                  </p>
-                  {projectedStatusText ? (
-                    <p className="shrink-0 text-right text-[11px] tabular-nums whitespace-nowrap text-neutral-400">
-                      {projectedStatusText}
-                    </p>
-                  ) : null}
+                <div className="min-w-0 text-[11px] text-neutral-400">
+                  {unscheduledNode}
                 </div>
+                {projectedStatusText ? (
+                  <p className="text-right text-[11px] tabular-nums text-neutral-400">
+                    {projectedStatusText}
+                  </p>
+                ) : ceilingOver || ceilingStatusText ? (
+                  <p
+                    className={`text-right text-[11px] font-semibold tabular-nums ${ceilingStatusColor}`}
+                  >
+                    {ceilingStatusText}
+                  </p>
+                ) : null}
               </div>
             ) : showUnderTitleRow ? (
               <div className="mt-0.5 space-y-0.5">

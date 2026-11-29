@@ -1,10 +1,6 @@
 import { sumTransfersInto } from './bucketsApi'
 import { formatPct } from './format'
-import {
-  isBudgetGroup,
-  type Bucket,
-  type TransactionWithCategory,
-} from './types'
+import type { Bucket, TransactionWithCategory } from './types'
 
 /** Minimal bucket fields for PYF auto-amount transfer detection. */
 export type PyfAutoBucketRef = Pick<Bucket, 'kind' | 'name'>
@@ -287,55 +283,6 @@ export function buildMoneyPlan(input: MoneyPlanInput): MoneyPlan {
     wantsBudget,
     wantsWarning: wantsBudget > 0 && input.wantsActual / wantsBudget >= 0.8,
   }
-}
-
-/** Quick Add / stored override first; subcategory (then parent) if unset. */
-function budgetGroupOf(tx: TransactionWithCategory) {
-  if (isBudgetGroup(tx.budget_group)) return tx.budget_group
-  const fromCat = tx.category?.budget_group
-  if (isBudgetGroup(fromCat)) return fromCat
-  const fromParent = tx.category?.parent?.budget_group
-  if (isBudgetGroup(fromParent)) return fromParent
-  return null
-}
-
-export function budgetGroupOfTx(tx: TransactionWithCategory) {
-  return budgetGroupOf(tx)
-}
-
-/**
- * Average monthly needs over the given months.
- * Only months with needs > 0 count (fallback when history is shorter than the window).
- */
-export function averageMonthlyNeeds(
-  transactions: TransactionWithCategory[],
-  months: Array<{ year: number; month: number }>,
-): { average: number; monthsUsed: number } | null {
-  if (months.length === 0) return null
-
-  const totals = new Map<string, number>()
-  for (const m of months) {
-    const key = `${m.year}-${String(m.month + 1).padStart(2, '0')}`
-    totals.set(key, 0)
-  }
-
-  for (const tx of transactions) {
-    if (tx.type !== 'expense') continue
-    if (budgetGroupOf(tx) !== 'needs') continue
-    const key = tx.occurred_on.slice(0, 7)
-    if (!totals.has(key)) continue
-    totals.set(key, (totals.get(key) ?? 0) + tx.amount)
-  }
-
-  let sum = 0
-  let monthsUsed = 0
-  for (const amount of totals.values()) {
-    if (amount <= 0) continue
-    sum += amount
-    monthsUsed += 1
-  }
-  if (monthsUsed === 0) return null
-  return { average: sum / monthsUsed, monthsUsed }
 }
 
 /** Monthly PYF funding from transfers into system buckets (+ legacy expense categories). */

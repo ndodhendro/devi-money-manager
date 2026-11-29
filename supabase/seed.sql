@@ -3,39 +3,39 @@
 -- Full rebuild (truncates transactions): node scripts/rebuild-categories.mjs
 
 -- Parent (root)
-insert into categories (name, type, budget_group, icon, sort_order, parent_id)
-select v.name, v.type::transaction_type, v.budget_group::budget_group, v.icon, v.sort_order, null
+insert into categories (name, type, icon, sort_order, parent_id)
+select v.name, v.type::transaction_type, v.icon, v.sort_order, null
 from (values
-  ('Base Salary', 'income', null, '💰', 1),
-  ('Bonus / Holiday Bonus', 'income', null, '🎁', 2),
-  ('Side Business', 'income', null, '🧾', 3),
-  ('Other Income', 'income', null, '➕', 4),
-  ('Savings', 'expense', 'savings', '🏦', 9),
-  ('Essentials', 'expense', 'needs', '🛒', 10),
-  ('Housing', 'expense', 'needs', '🏠', 11),
-  ('Transportation', 'expense', 'needs', '🚗', 12),
-  ('Installments / Debt', 'expense', 'needs', '💳', 13),
-  ('Lifestyle', 'expense', 'wants', '✨', 14),
-  ('Clothing', 'expense', 'wants', '👕', 15),
-  ('Phone', 'expense', 'wants', '📱', 16),
-  ('Home Goods', 'expense', 'wants', '🛋️', 17),
-  ('Pets', 'expense', 'wants', '🐾', 18),
-  ('Health', 'expense', 'needs', '🏥', 19),
-  ('Gifts', 'expense', 'needs', '🎁', 20),
-  ('Family HD', 'expense', 'wants', '👨‍👩‍👧', 21),
-  ('Family H', 'expense', 'wants', '👨', 22),
-  ('Family D', 'expense', 'wants', '👩', 23),
-  ('Personal Growth', 'expense', 'wants', '📚', 24),
-  ('Friends', 'expense', 'wants', '👥', 25),
-  ('Other', 'expense', 'wants', '📦', 26)
-) as v(name, type, budget_group, icon, sort_order)
+  ('Base Salary', 'income', '💰', 1),
+  ('Bonus / Holiday Bonus', 'income', '🎁', 2),
+  ('Side Business', 'income', '🧾', 3),
+  ('Other Income', 'income', '➕', 4),
+  ('Savings', 'expense', '🏦', 9),
+  ('Essentials', 'expense', '🛒', 10),
+  ('Housing', 'expense', '🏠', 11),
+  ('Transportation', 'expense', '🚗', 12),
+  ('Installments / Debt', 'expense', '💳', 13),
+  ('Lifestyle', 'expense', '✨', 14),
+  ('Clothing', 'expense', '👕', 15),
+  ('Phone', 'expense', '📱', 16),
+  ('Home Goods', 'expense', '🛋️', 17),
+  ('Pets', 'expense', '🐾', 18),
+  ('Health', 'expense', '🏥', 19),
+  ('Gifts', 'expense', '🎁', 20),
+  ('Family HD', 'expense', '👨‍👩‍👧', 21),
+  ('Family H', 'expense', '👨', 22),
+  ('Family D', 'expense', '👩', 23),
+  ('Personal Growth', 'expense', '📚', 24),
+  ('Friends', 'expense', '👥', 25),
+  ('Other', 'expense', '📦', 26)
+) as v(name, type, icon, sort_order)
 where not exists (
   select 1 from categories c where c.name = v.name and c.parent_id is null
 );
 
 -- Subcategories
-insert into categories (name, type, budget_group, icon, sort_order, parent_id)
-select v.name, p.type, p.budget_group, v.icon, v.sort_order, p.id
+insert into categories (name, type, icon, sort_order, parent_id)
+select v.name, p.type, v.icon, v.sort_order, p.id
 from categories p
 join (values
   ('Base Salary', 'Monthly Salary', '💰', 1),

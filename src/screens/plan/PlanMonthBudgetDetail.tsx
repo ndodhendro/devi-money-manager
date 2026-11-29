@@ -31,16 +31,13 @@ import {
   formatRupiah,
   todayIso,
 } from '../../lib/format'
-import { estimatePlanBadgeGroup, estimatePlanTag } from '../../lib/freeWants'
 import { monthCursorKey } from '../../lib/monthCursor'
 import {
-  isMonthBudgetDetailGroup,
   isMonthBudgetDetailKind,
   monthBudgetDetailDescription,
   monthBudgetDetailIcon,
   monthBudgetDetailTitle,
   monthBudgetOverspendAmountByTxId,
-  type MonthBudgetDetailGroup,
   type MonthBudgetDetailKind,
 } from '../../lib/monthBudgetDetail'
 import { getRecurringBillDisplayParts } from '../../lib/recurringBillDisplay'
@@ -50,18 +47,16 @@ import type { TransactionWithCategory } from '../../lib/types'
 const NO_DATE_KEY = 'no-date'
 
 export function PlanMonthBudgetDetail() {
-  const { group, kind } = useParams()
-  if (!isMonthBudgetDetailGroup(group) || !isMonthBudgetDetailKind(kind)) {
+  const { kind } = useParams()
+  if (!isMonthBudgetDetailKind(kind)) {
     return <Navigate to="/rencana" replace />
   }
-  return <MonthBudgetDetailContent group={group} kind={kind} />
+  return <MonthBudgetDetailContent kind={kind} />
 }
 
 function MonthBudgetDetailContent({
-  group,
   kind,
 }: {
-  group: MonthBudgetDetailGroup
   kind: MonthBudgetDetailKind
 }) {
   const navigate = useNavigate()
@@ -96,7 +91,7 @@ function MonthBudgetDetailContent({
     () => sinkingLinkedCategoryIds(buckets),
     [buckets],
   )
-  const { checkingIds, estimateCoverageKeys, overspendTxIds, planKindByTxId } =
+  const { checkingIds, estimateCoverageKeys, planKindByTxId } =
     useHistoryTxMeta({
       transactions,
       bills,
@@ -118,14 +113,12 @@ function MonthBudgetDetailContent({
   const [collapseTick, setCollapseTick] = useState(0)
   const [force, setForce] = useState({ expanded: true, version: 0 })
 
-  const title = monthBudgetDetailTitle(group, kind)
-  const persistPrefix = `plan:month-budget:${group}:${kind}:day`
+  const title = monthBudgetDetailTitle(kind)
+  const persistPrefix = `plan:month-budget:${kind}:day`
 
-  // Transactions: only those adding to Buffer / Guilt-Free, newest day first.
   const txRows = useMemo(() => {
     if (!isTxKind) return []
     const amountById = monthBudgetOverspendAmountByTxId({
-      group,
       kind,
       bills,
       overridesByBillId: overrideByBillId,
@@ -146,7 +139,6 @@ function MonthBudgetDetailContent({
     return rows
   }, [
     isTxKind,
-    group,
     kind,
     bills,
     overrideByBillId,
@@ -174,8 +166,7 @@ function MonthBudgetDetailContent({
       checkingBucketIds: checkingIds,
       dueBillIdByTxId,
     })
-    const track =
-      group === 'needs' ? progress.plannedNeeds : progress.plannedWants
+    const track = progress.planned
     if (kind === 'upcoming') {
       return listMonthBudgetUpcomingItems({
         estimateRows,
@@ -185,20 +176,17 @@ function MonthBudgetDetailContent({
         logByOccurrenceKey,
         yearMonth,
         today: todayIso(),
-        group,
         limit: track.upcoming,
       })
     }
     return listMonthBudgetUnscheduledItems({
       estimateRows,
       bills,
-      group,
       limit: track.unscheduled,
     })
   }, [
     isTxKind,
     progress,
-    group,
     kind,
     bills,
     overrideByBillId,
@@ -299,7 +287,7 @@ function MonthBudgetDetailContent({
           tx={tx}
           sinkingCategoryIds={sinkingCategoryIds}
           planKind={planKindByTxId.get(tx.id)}
-          showOverspendLabel={overspendTxIds.has(tx.id)}
+          showOverspendLabel
           amountOverride={amount}
         />
       </HistoryTxSwipeRow>
@@ -313,9 +301,6 @@ function MonthBudgetDetailContent({
         bill,
         categoriesById,
         bucketsById,
-      )
-      const budgetGroup = estimatePlanBadgeGroup(
-        estimatePlanTag(bill, categoriesById, bucketsById),
       )
       const linkedToSinkingFund = display.isTransfer
         ? Boolean(
@@ -342,7 +327,6 @@ function MonthBudgetDetailContent({
             showMeta={occurredOn != null}
             monthCursor={occurredOn != null ? cursor : undefined}
             occurredOn={occurredOn ?? undefined}
-            budgetGroup={budgetGroup}
           />
         </button>
       )
@@ -355,7 +339,7 @@ function MonthBudgetDetailContent({
     <PlanSubPage
       title={title}
       icon={monthBudgetDetailIcon(kind)}
-      description={monthBudgetDetailDescription(group, kind)}
+      description={monthBudgetDetailDescription(kind)}
     >
       <div onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
         <MonthPager

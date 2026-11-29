@@ -8,10 +8,6 @@ do $$ begin
 exception when duplicate_object then null; end $$;
 
 do $$ begin
-  create type budget_group as enum ('needs', 'wants', 'savings');
-exception when duplicate_object then null; end $$;
-
-do $$ begin
   create type owner_type as enum ('suami', 'istri');
 exception when duplicate_object then null; end $$;
 
@@ -30,7 +26,6 @@ create table if not exists categories (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   type transaction_type not null,
-  budget_group budget_group,
   icon text not null default '🏷️',
   sort_order integer not null default 0,
   is_active boolean not null default true,
@@ -38,24 +33,14 @@ create table if not exists categories (
   created_at timestamptz not null default now()
 );
 
--- Satu nama aktif per type + sibling + budget_group (inactive boleh duplikat; revive on add).
--- Expense: unique includes Needs/Wants/Savings. Income uses the null-budget partial index.
-create unique index if not exists categories_name_parent_budget_active_uidx
-  on categories (
-    type,
-    name,
-    (coalesce(parent_id, '00000000-0000-0000-0000-000000000000'::uuid)),
-    budget_group
-  )
-  where is_active = true and budget_group is not null;
-
-create unique index if not exists categories_name_parent_active_null_budget_uidx
+-- Satu nama aktif per type + parent (income and expense share this index).
+create unique index if not exists categories_name_parent_active_uidx
   on categories (
     type,
     name,
     (coalesce(parent_id, '00000000-0000-0000-0000-000000000000'::uuid))
   )
-  where is_active = true and budget_group is null;
+  where is_active = true;
 
 create index if not exists categories_parent_id_idx on categories (parent_id);
 create index if not exists categories_type_active_idx on categories (type, is_active);
@@ -74,8 +59,6 @@ create table if not exists buckets (
   -- user can optionally say how many recurring transfers already happened
   -- before this "opening_balance" was recorded (to keep pacing aligned).
   opening_transfers integer not null default 0,
-  -- Needs/Wants for sinking funds; null for emergency/investment.
-  budget_group budget_group,
   sort_order integer not null default 0,
   is_active boolean not null default true,
   is_system boolean not null default false,
@@ -111,8 +94,6 @@ create table if not exists transactions (
   -- Links a recurring due-item check back to its monthly estimate bill. Null for Quick Add manual entries.
   recurring_bill_id uuid references recurring_bills(id) on delete set null,
   complete_later boolean not null default false,
-  -- Expense Needs/Wants for this row; null = inherit subcategory default.
-  budget_group budget_group,
   -- Order within occurred_on. Lower = earlier that day (bottom of History).
   sort_order integer not null default 0,
   created_at timestamptz not null default now(),
@@ -206,8 +187,6 @@ create table if not exists recurring_bills (
   variable_amount boolean not null default false,
   -- false = monthly amount estimate only (no due dates / checklist)
   is_recurring boolean not null default true,
-  -- Expense Needs/Wants for this estimate; null = inherit subcategory default.
-  budget_group budget_group,
   icon text not null default '📌',
   sort_order integer not null default 0,
   is_active boolean not null default true,
@@ -264,6 +243,49 @@ create index if not exists recurring_bill_occurrence_skips_month_idx
   on recurring_bill_occurrence_skips (year_month);
 
 -- ============================================================
+-- month closes (historical columns kept; v2 adds close_model)
+-- ============================================================
+create table if not exists month_closes (
+  id uuid primary key default gen_random_uuid(),
+  year_month text not null unique,
+  income numeric(14, 2) not null default 0,
+  planned_needs numeric(14, 2) not null default 0,
+  planned_wants numeric(14, 2) not null default 0,
+  buffer_allowance numeric(14, 2) not null default 0,
+  buffer_used numeric(14, 2) not null default 0,
+  buffer_remaining numeric(14, 2) not null default 0,
+  guilt_free_allowance numeric(14, 2) not null default 0,
+  guilt_free_used numeric(14, 2) not null default 0,
+  guilt_free_remaining numeric(14, 2) not null default 0,
+  planned_needs_remaining numeric(14, 2) not null default 0,
+  planned_wants_remaining numeric(14, 2) not null default 0,
+  needs_side_to_ef numeric(14, 2) not null default 0,
+  needs_side_to_investment numeric(14, 2) not null default 0,
+  needs_side_to_buffer numeric(14, 2) not null default 0,
+  needs_side_to_guilt_free numeric(14, 2) not null default 0,
+  wants_side_to_ef numeric(14, 2) not null default 0,
+  wants_side_to_investment numeric(14, 2) not null default 0,
+  wants_side_to_buffer numeric(14, 2) not null default 0,
+  wants_side_to_guilt_free numeric(14, 2) not null default 0,
+  buffer_to_ef numeric(14, 2) not null default 0,
+  buffer_to_investment numeric(14, 2) not null default 0,
+  buffer_to_buffer numeric(14, 2) not null default 0,
+  buffer_to_guilt_free numeric(14, 2) not null default 0,
+  guilt_free_to_ef numeric(14, 2) not null default 0,
+  guilt_free_to_investment numeric(14, 2) not null default 0,
+  guilt_free_to_buffer numeric(14, 2) not null default 0,
+  guilt_free_to_guilt_free numeric(14, 2) not null default 0,
+  opening_buffer_next numeric(14, 2) not null default 0,
+  opening_guilt_free_next numeric(14, 2) not null default 0,
+  close_model text,
+  opening_unplanned_next numeric(14, 2) not null default 0,
+  closed_at timestamptz not null default now(),
+  reopened_at timestamptz
+);
+
+create index if not exists month_closes_closed_at_idx on month_closes (closed_at);
+
+-- ============================================================
 -- Row Level Security
 -- Tidak ada login/auth di app ini (lihat catatan desain). Akses pakai anon
 -- key + policy permisif. Cukup aman untuk data budget rumah tangga pribadi
@@ -280,6 +302,7 @@ alter table recurring_bills enable row level security;
 alter table recurring_bill_logs enable row level security;
 alter table recurring_bill_month_overrides enable row level security;
 alter table recurring_bill_occurrence_skips enable row level security;
+alter table month_closes enable row level security;
 
 drop policy if exists "categories_anon_all" on categories;
 create policy "categories_anon_all" on categories for all to anon using (true) with check (true);
@@ -313,6 +336,10 @@ create policy "recurring_bill_month_overrides_anon_all" on recurring_bill_month_
 
 drop policy if exists "recurring_bill_occurrence_skips_anon_all" on recurring_bill_occurrence_skips;
 create policy "recurring_bill_occurrence_skips_anon_all" on recurring_bill_occurrence_skips
+  for all to anon using (true) with check (true);
+
+drop policy if exists "month_closes_anon_all" on month_closes;
+create policy "month_closes_anon_all" on month_closes
   for all to anon using (true) with check (true);
 
 -- ============================================================

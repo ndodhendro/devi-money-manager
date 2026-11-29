@@ -1,4 +1,3 @@
-import { BudgetGroupBadge } from './BudgetGroupBadge'
 import { CircleBadge } from './CircleBadge'
 import { OwnerBadge } from './OwnerBadge'
 import { SinkingFundLabel } from './SinkingFundLabel'
@@ -13,9 +12,7 @@ import {
   HISTORY_PLAN_KIND_LABELS,
   type HistoryPlanKind,
 } from '../lib/freeGuiltyProgress'
-import { historyBudgetGroupOfTx } from '../lib/listSearch'
 import {
-  BUDGET_GROUP_TEXT_CLASS,
   categoryDisplayParts,
   CIRCLE_TEXT_CLASS,
   formatTransferLabel,
@@ -81,7 +78,6 @@ export function HistoryTxRowBody({
           ? AMOUNT_IN_CLASS
           : 'text-violet-600 dark:text-violet-300'
   }`
-  const budgetGroup = historyBudgetGroupOfTx(tx)
 
   return (
     <>
@@ -127,15 +123,9 @@ export function HistoryTxRowBody({
               </p>
             ) : null}
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3">
-              {budgetGroup ? (
-                <p className="truncate text-left text-xs leading-none">
-                  <BudgetGroupBadge group={budgetGroup} />
-                </p>
-              ) : (
-                <span className="invisible truncate text-xs leading-none">
-                  .
-                </span>
-              )}
+              <span className="invisible truncate text-xs leading-none">
+                .
+              </span>
               <p className={amountClass}>{amountLabel}</p>
             </div>
           </>
@@ -153,49 +143,29 @@ export function HistoryTxRowBody({
               )}
               <p className={amountClass}>{amountLabel}</p>
             </div>
-            {budgetGroup || planKind || showOverspendLabel ? (
-              <>
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3">
-                  {planKind ? (
-                    <p
-                      className={`truncate text-left text-xs font-medium leading-none ${
-                        planKind === 'unplanned'
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : CIRCLE_TEXT_CLASS.hd_family
-                      }`}
-                    >
-                      {HISTORY_PLAN_KIND_LABELS[planKind]}
-                    </p>
-                  ) : (
-                    <span className="invisible truncate text-xs leading-none">
-                      .
-                    </span>
-                  )}
-                  {budgetGroup ? (
-                    <p className="truncate text-xs leading-none whitespace-nowrap">
-                      <BudgetGroupBadge group={budgetGroup} />
-                    </p>
-                  ) : showOverspendLabel ? (
-                    <p
-                      className={`truncate text-xs font-medium leading-none whitespace-nowrap ${BUDGET_GROUP_TEXT_CLASS.needs}`}
-                    >
-                      {HISTORY_OVERSPEND_LABEL}
-                    </p>
-                  ) : null}
-                </div>
-                {budgetGroup && showOverspendLabel ? (
-                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3">
-                    <span className="invisible truncate text-xs leading-none">
-                      .
-                    </span>
-                    <p
-                      className={`truncate text-xs font-medium leading-none whitespace-nowrap ${BUDGET_GROUP_TEXT_CLASS.needs}`}
-                    >
-                      {HISTORY_OVERSPEND_LABEL}
-                    </p>
-                  </div>
+            {planKind || showOverspendLabel ? (
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3">
+                {planKind ? (
+                  <p
+                    className={`truncate text-left text-xs font-medium leading-none ${
+                      planKind === 'unplanned'
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : CIRCLE_TEXT_CLASS.hd_family
+                    }`}
+                  >
+                    {HISTORY_PLAN_KIND_LABELS[planKind]}
+                  </p>
+                ) : (
+                  <span className="invisible truncate text-xs leading-none">
+                    .
+                  </span>
+                )}
+                {showOverspendLabel ? (
+                  <p className="truncate text-xs font-medium leading-none whitespace-nowrap text-amber-700 dark:text-amber-300">
+                    {HISTORY_OVERSPEND_LABEL}
+                  </p>
                 ) : null}
-              </>
+              </div>
             ) : null}
           </>
         )}

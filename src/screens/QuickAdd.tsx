@@ -9,7 +9,6 @@ import {
 } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { BucketPicker, type BucketSelection } from '../components/BucketPicker'
-import { BudgetGroupToggle } from '../components/BudgetGroupToggle'
 import { CategoryPicker } from '../components/CategoryPicker'
 import { CirclePicker } from '../components/CirclePicker'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -32,7 +31,6 @@ import {
   yearMonthFromOccurredOn,
 } from '../lib/budgetSaveGate'
 import { resolveExpenseFromBucketId } from '../lib/bucketsApi'
-import { budgetGroupOfCategory } from '../lib/freeWants'
 import { deleteEfLoanForTransaction } from '../lib/efLoansApi'
 import { FormattedAmountInput } from '../components/FormattedAmountInput'
 import { monthRange, noteOrDefault, todayIso } from '../lib/format'
@@ -57,9 +55,7 @@ import {
 } from '../lib/transactionsApi'
 import {
   isCircle,
-  isBudgetGroup,
   isTransactionFullySpecified,
-  type BudgetGroup,
   type CategoryType,
   type Circle,
   type EfLoanSource,
@@ -84,7 +80,6 @@ export function QuickAdd({ isActive = true }: QuickAddProps) {
   const [type, setType] = useState<TransactionType>('expense')
   const [amountDigits, setAmountDigits] = useState('')
   const [categoryId, setCategoryId] = useState<string | null>(null)
-  const [budgetGroup, setBudgetGroup] = useState<BudgetGroup | null>(null)
   const [fromBucket, setFromBucket] = useState<BucketSelection | undefined>(
     undefined,
   )
@@ -189,7 +184,6 @@ export function QuickAdd({ isActive = true }: QuickAddProps) {
         const amt = Number(data.amount)
         setAmountDigits(amt > 0 ? String(Math.round(amt)) : '')
         setCategoryId(data.category_id)
-        setBudgetGroup(isBudgetGroup(data.budget_group) ? data.budget_group : null)
         setFromBucket(
           data.type === 'transfer'
             ? ((data.from_bucket_id as string | null) ?? null)
@@ -237,7 +231,6 @@ export function QuickAdd({ isActive = true }: QuickAddProps) {
     setType(nextType)
     setAmountDigits('')
     setCategoryId(null)
-    setBudgetGroup(null)
     setFromBucket(param === 'transfer' ? null : undefined)
     setToBucket(undefined)
     setDescription('')
@@ -270,16 +263,6 @@ export function QuickAdd({ isActive = true }: QuickAddProps) {
     if (isEditing || !isActive || loadingExisting) return
     focusAmountOnTambahReady(amountRef.current)
   }, [isEditing, isActive, loadingExisting])
-
-  useEffect(() => {
-    if (type !== 'expense') {
-      setBudgetGroup(null)
-      return
-    }
-    if (!categoryId || budgetGroup) return
-    const next = budgetGroupOfCategory(categoryId, byId)
-    if (next) setBudgetGroup(next)
-  }, [type, categoryId, byId, budgetGroup])
 
   useEffect(() => {
     if (type === 'transfer') return
@@ -520,7 +503,6 @@ export function QuickAdd({ isActive = true }: QuickAddProps) {
 
   function handleCategorySelect(id: string) {
     setCategoryId(id)
-    setBudgetGroup(budgetGroupOfCategory(id, byId) ?? 'needs')
     setCategoryOpen(false)
   }
 
@@ -553,7 +535,6 @@ export function QuickAdd({ isActive = true }: QuickAddProps) {
   function handleTypeChange(next: TransactionType) {
     setType(next)
     setCategoryId(null)
-    setBudgetGroup(null)
     setOwnerOpen(false)
     setCircleOpen(false)
     setCategoryOpen(false)
@@ -648,7 +629,6 @@ export function QuickAdd({ isActive = true }: QuickAddProps) {
             is_recurring: dueLink?.is_recurring ?? false,
             recurring_bill_id: dueLink?.recurring_bill_id ?? null,
             complete_later: completeLater,
-            budget_group: null,
           }
         : {
             type,
@@ -666,8 +646,6 @@ export function QuickAdd({ isActive = true }: QuickAddProps) {
             is_recurring: dueLink?.is_recurring ?? false,
             recurring_bill_id: dueLink?.recurring_bill_id ?? null,
             complete_later: completeLater,
-            budget_group:
-              type === 'expense' ? (budgetGroup ?? 'needs') : null,
           }
 
     try {
@@ -718,8 +696,7 @@ export function QuickAdd({ isActive = true }: QuickAddProps) {
           bucketsById,
           buckets: allBuckets,
           yearMonth: policy.yearMonth,
-          bufferAllowance: allocation.buffer,
-          guiltFreeAllowance: allocation.guiltFree,
+          unplannedAllowance: allocation.unplanned,
           dueBillIdByTxId,
         })
         if (evalResult.borrowAmount > 0 && evalResult.source) {
@@ -973,12 +950,6 @@ export function QuickAdd({ isActive = true }: QuickAddProps) {
                   onCategoriesChanged={reload}
                   highlighted={categoryOpen}
                 />
-                {!isIncome && categoryId && budgetGroup ? (
-                  <BudgetGroupToggle
-                    value={budgetGroup}
-                    onChange={setBudgetGroup}
-                  />
-                ) : null}
               </>
             )}
           </>

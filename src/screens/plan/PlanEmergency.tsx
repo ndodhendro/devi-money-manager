@@ -19,7 +19,7 @@ import {
   getCollapseOpen,
   setCollapseOpen,
 } from '../../lib/collapseState'
-import { plannedNeedsCeiling } from '../../lib/freeWants'
+import { plannedCeiling } from '../../lib/freeWants'
 import {
   emergencyFundTarget,
   makeMoneyPlanBucket,
@@ -226,7 +226,7 @@ export function PlanEmergency() {
 
   const plannedNeeds = useMemo(
     () =>
-      plannedNeedsCeiling({
+      plannedCeiling({
         bills,
         categoriesById,
         bucketsById,
@@ -687,7 +687,6 @@ export function PlanEmergency() {
                 name: allocateBucket.name,
                 balance: allocateBucket.balance,
                 target: allocateBucket.target_amount ?? 0,
-                budget_group: allocateBucket.budget_group,
               }
             : null
         }

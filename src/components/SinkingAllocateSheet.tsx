@@ -11,7 +11,7 @@ import {
   executeSinkingAllocation,
   sinkingSurplus,
 } from '../lib/sinkingAllocate'
-import type { BudgetGroup, MonthCloseAllocation } from '../lib/types'
+import type { MonthCloseAllocation } from '../lib/types'
 import {
   FourWayAllocationFields,
   type AllocMode,
@@ -22,7 +22,6 @@ type AllocateBucket = {
   name: string
   balance: number
   target: number
-  budget_group: BudgetGroup | null
 }
 
 export function SinkingAllocateSheet({
@@ -45,7 +44,7 @@ export function SinkingAllocateSheet({
 
   const [amountDigits, setAmountDigits] = useState('')
   const [alloc, setAlloc] = useState<MonthCloseAllocation>(
-    defaultSinkingAllocation(0, null),
+    defaultSinkingAllocation(0),
   )
   const [mode, setMode] = useState<AllocMode>('amount')
   const [busy, setBusy] = useState(false)
@@ -60,7 +59,7 @@ export function SinkingAllocateSheet({
     if (!open || !bucket) return
     const start = surplus > 0 ? surplus : 0
     setAmountDigits(start > 0 ? String(start) : '')
-    setAlloc(defaultSinkingAllocation(start, bucket.budget_group))
+    setAlloc(defaultSinkingAllocation(start))
     setMode('amount')
   }, [open, bucket, surplus])
 
@@ -72,7 +71,7 @@ export function SinkingAllocateSheet({
   function handleAmountDigitsChange(digits: string) {
     setAmountDigits(digits)
     const next = Math.max(0, Math.round(Number(digits) || 0))
-    setAlloc(defaultSinkingAllocation(next, bucket?.budget_group))
+    setAlloc(defaultSinkingAllocation(next))
   }
 
   async function handleSave() {

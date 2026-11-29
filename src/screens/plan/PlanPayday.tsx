@@ -6,7 +6,7 @@ import { FundedFromBonusTotals } from '../../components/FundedFromBonusTotals'
 import { useFreeGuiltyProgress } from '../../hooks/useFreeGuiltyProgress'
 import { useMonthCursor } from '../../hooks/useMonthCursor'
 import { useTransactions } from '../../hooks/useTransactions'
-import { formatPctLabel, formatRupiah } from '../../lib/format'
+import { formatRupiah } from '../../lib/format'
 import { monthCursorKey } from '../../lib/monthCursor'
 import { PlanIcon, PlanTitle } from '../../lib/planSections'
 
@@ -119,21 +119,10 @@ export function PlanPayday() {
                 amount={allocation.investmentAmount}
               />
               <div className="space-y-1.5 border-t border-neutral-100 pt-2 dark:border-neutral-700">
+                <AmountRow label="Planned" amount={allocation.planned} />
                 <AmountRow
-                  label="Planned Needs"
-                  amount={allocation.plannedNeeds}
-                />
-                <AmountRow
-                  label={`Buffer (${formatPctLabel(allocation.bufferPct)})`}
-                  amount={allocation.buffer}
-                />
-                <AmountRow
-                  label="Planned Wants"
-                  amount={allocation.plannedWants}
-                />
-                <AmountRow
-                  label="Guilt-Free Fund"
-                  amount={allocation.guiltFree}
+                  label="Unplanned"
+                  amount={allocation.unplanned}
                   emphasize
                 />
               </div>

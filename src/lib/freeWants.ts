@@ -7,7 +7,6 @@ import {
 } from './recurringBillsApi'
 import {
   buildMoneyPlan,
-  budgetGroupOfTx,
   resolveEstimateAmount,
   type ResolveEstimateAmountCtx,
 } from './moneyPlan'
@@ -17,62 +16,49 @@ import {
   type MonthCursor,
 } from './monthCursor'
 import {
-  isBudgetGroup,
-  type BudgetGroup,
   type Bucket,
   type Category,
   type TransactionWithCategory,
 } from './types'
 
-/** Minimal bucket fields for Needs/Wants transfer classification + sort. */
+/** Minimal bucket fields for transfer classification + sort. */
 export type BucketBudgetRef = Pick<
   Bucket,
-  'kind' | 'budget_group' | 'name' | 'is_active' | 'category_id' | 'funding_source'
+  'kind' | 'name' | 'is_active' | 'category_id' | 'funding_source'
 >
 
 /**
- * Needs/Wants for a transfer into a sinking fund.
- * Prefers the linked subcategory (and its parent) so Plan progress follows a
- * category move without waiting on a stale bucket stamp.
- * Emergency/investment, unset sinking, and (by default) bonus-funded sinking
- * return null — THR / Performance Bonus is not monthly envelope spend.
+ * Monthly-plan transfer into a sinking fund.
+ * Emergency/investment and (by default) bonus-funded sinking are excluded —
+ * bonus sinking is filled from THR / Performance Bonus, not this month's plan.
  * Pass `includeBonusFunded` for History Planned/Unplanned only.
  */
-export function budgetGroupOfTransferTo(
+export function isPlannedSinkingTransfer(
   toBucketId: string | null,
   bucketsById: Map<string, BucketBudgetRef>,
-  categoriesById?: Map<string, Category>,
   options?: { includeBonusFunded?: boolean },
-): 'needs' | 'wants' | null {
-  if (!toBucketId) return null
+): boolean {
+  if (!toBucketId) return false
   const bucket = bucketsById.get(toBucketId)
-  if (!bucket || bucket.kind !== 'sinking') return null
+  if (!bucket || bucket.kind !== 'sinking') return false
   if (!options?.includeBonusFunded && bucket.funding_source === 'bonus') {
-    return null
+    return false
   }
-  if (categoriesById && bucket.category_id) {
-    const live = budgetGroupOfCategory(bucket.category_id, categoriesById)
-    if (live === 'needs' || live === 'wants') return live
-  }
-  if (bucket.budget_group === 'needs' || bucket.budget_group === 'wants') {
-    return bucket.budget_group
-  }
-  return null
+  return true
 }
 
 /**
  * Payday / Settings ceilings / Estimate Progress ignore estimates into
  * inactive (hidden) sinking funds — same rule as Settings bucket list.
  */
-export function budgetGroupOfActiveSinkingTransfer(
+export function isActivePlannedSinkingTransfer(
   toBucketId: string | null,
   bucketsById: Map<string, BucketBudgetRef>,
-  categoriesById?: Map<string, Category>,
-): 'needs' | 'wants' | null {
-  if (!toBucketId) return null
+): boolean {
+  if (!toBucketId) return false
   const bucket = bucketsById.get(toBucketId)
-  if (!bucket || bucket.is_active === false) return null
-  return budgetGroupOfTransferTo(toBucketId, bucketsById, categoriesById)
+  if (!bucket || bucket.is_active === false) return false
+  return isPlannedSinkingTransfer(toBucketId, bucketsById)
 }
 
 /**
@@ -144,16 +130,14 @@ export function countsTowardPlannedNeedsWants(
   return !isSinkingFundedExpenseEstimate(bill, buckets)
 }
 
-/** Needs/Wants expense estimates that fill Planned cash lines. */
+/** Expense estimates that fill Planned cash lines. */
 export function isPlannedCashNeedsOrWantsExpense(
   bill: RecurringBill,
-  categoriesById: Map<string, Category>,
+  _categoriesById: Map<string, Category>,
   buckets?: Iterable<SinkingLinkBucket>,
 ): boolean {
   if (bill.type !== 'expense') return false
-  if (!countsTowardPlannedNeedsWants(bill, buckets)) return false
-  const group = budgetGroupOfEstimate(bill, categoriesById)
-  return group === 'needs' || group === 'wants'
+  return countsTowardPlannedNeedsWants(bill, buckets)
 }
 
 /** YYYY-MM-DD of the Monday that starts the week containing `isoDate`. */
@@ -218,172 +202,63 @@ export function iterWeekMondays(
   return out
 }
 
-export function budgetGroupOfCategory(
-  categoryId: string | null,
-  byId: Map<string, Category>,
-): BudgetGroup | null {
-  if (!categoryId) return null
-  const cat = byId.get(categoryId)
-  if (!cat) return null
-  if (cat.budget_group) return cat.budget_group
-  if (cat.parent_id) {
-    const parent = byId.get(cat.parent_id)
-    return parent?.budget_group ?? null
-  }
-  return null
-}
-
-/**
- * Needs/Wants (or Savings) for a Monthly Estimate row:
- * expense → stored override, else subcategory default; transfer → destination sinking fund.
- */
-export function budgetGroupOfEstimate(
-  bill: Pick<RecurringBill, 'type' | 'category_id' | 'to_bucket_id' | 'budget_group'>,
-  categoriesById: Map<string, Category>,
-  bucketsById?: Map<string, BucketBudgetRef>,
-): BudgetGroup | null {
-  if (bill.type === 'expense') {
-    if (isBudgetGroup(bill.budget_group)) return bill.budget_group
-    return budgetGroupOfCategory(bill.category_id, categoriesById)
-  }
-  if (bill.type === 'transfer' && bucketsById) {
-    return budgetGroupOfTransferTo(
-      bill.to_bucket_id,
-      bucketsById,
-      categoriesById,
-    )
-  }
-  return null
-}
-
 /** Row tag for Settings Monthly Estimates sort order. */
-export type EstimatePlanTag =
-  | 'emergency'
-  | 'investment'
-  | 'needs'
-  | 'wants'
+export type EstimatePlanTag = 'emergency' | 'investment'
 
-/** Sort: Emergency → Investment → Needs → Wants → other. */
+/** Sort: Emergency → Investment → other. */
 export function estimatePlanTagSortRank(tag: EstimatePlanTag | null): number {
   if (tag === 'emergency') return 0
   if (tag === 'investment') return 1
-  if (tag === 'needs') return 2
-  if (tag === 'wants') return 3
-  return 4
-}
-
-/**
- * Visible badge group: Emergency / Investment show as Needs;
- * Needs / Wants keep their own labels.
- */
-export function estimatePlanBadgeGroup(
-  tag: EstimatePlanTag | null,
-): BudgetGroup | null {
-  if (!tag) return null
-  if (tag === 'wants') return 'wants'
-  return 'needs'
+  return 2
 }
 
 /**
  * Tag for Settings Monthly Estimates list sorting.
- * Transfer → destination bucket kind / sinking budget group;
- * expense → category Needs/Wants.
+ * Transfer → Emergency or Investment destination. Expenses stay untagged.
  */
 export function estimatePlanTag(
-  bill: Pick<RecurringBill, 'type' | 'category_id' | 'to_bucket_id' | 'budget_group'>,
-  categoriesById: Map<string, Category>,
+  bill: Pick<RecurringBill, 'type' | 'to_bucket_id'>,
+  _categoriesById: Map<string, Category>,
   bucketsById?: Map<string, BucketBudgetRef>,
 ): EstimatePlanTag | null {
-  if (bill.type === 'transfer' && bucketsById && bill.to_bucket_id) {
-    const bucket = bucketsById.get(bill.to_bucket_id)
-    if (!bucket) return null
-    if (bucket.kind === 'emergency') return 'emergency'
-    if (bucket.kind === 'investment') return 'investment'
-    if (bucket.kind === 'sinking') {
-      return budgetGroupOfTransferTo(
-        bill.to_bucket_id,
-        bucketsById,
-        categoriesById,
-      )
-    }
-    return null
-  }
-  if (bill.type === 'expense') {
-    return budgetGroupOfEstimate(bill, categoriesById, bucketsById)
-  }
+  if (bill.type !== 'transfer' || !bucketsById || !bill.to_bucket_id) return null
+  const bucket = bucketsById.get(bill.to_bucket_id)
+  if (!bucket) return null
+  if (bucket.kind === 'emergency') return 'emergency'
+  if (bucket.kind === 'investment') return 'investment'
   return null
 }
 
 /**
- * Planned / committed wants for a YYYY-MM from Monthly Estimates:
- * - Wants expense: non-recurring, or recurring weekly / every 2 weeks / monthly
- *   (same schedule gate as Planned Needs)
- * - Wants transfer into a sinking fund tagged Wants (any schedule), when
- *   bucketsById is provided — matches History transfer used on the trackbar
- *
- * Ceiling uses template amount × occurrences. Skips do not shrink Month
- * Budget leftover; pass `undefined` to ignore skips.
- * Multi-month recurring Wants expenses (every 2+ months) and expenses on a
- * sinking-linked subcategory are excluded — those use the sinking envelope.
+ * Expense or sinking-fund transfer that belongs on the single Planned ceiling.
+ * PYF (emergency / investment) and bonus-funded sinking stay outside it.
  */
-export function sumCommittedWants(
-  bills: RecurringBill[],
-  overridesByBillId: Map<string, RecurringBillMonthOverride>,
-  categoriesById: Map<string, Category>,
-  yearMonth: string,
-  skippedOccurrenceKeys?: Set<string>,
+export function isPlannedMonthBill(
+  bill: RecurringBill,
   bucketsById?: Map<string, BucketBudgetRef>,
-): number {
-  let sum = 0
-  for (const bill of bills) {
-    if (!bill.is_active) continue
-    if (!countsTowardPlannedNeedsWants(bill, bucketsById?.values())) continue
-    let matches = false
-    if (bill.type === 'expense') {
-      matches = budgetGroupOfEstimate(bill, categoriesById) === 'wants'
-    } else if (bill.type === 'transfer' && bucketsById) {
-      matches =
-        budgetGroupOfActiveSinkingTransfer(
-          bill.to_bucket_id,
-          bucketsById,
-          categoriesById,
-        ) === 'wants'
-    }
-    if (!matches) continue
-    const override = overridesByBillId.get(bill.id)
-    const count =
-      skippedOccurrenceKeys === undefined
-        ? estimatePlannedOccurrenceCount(bill, yearMonth, override)
-        : estimateOccurrenceCount(
-            bill,
-            yearMonth,
-            override,
-            skippedOccurrenceKeys,
-          )
-    if (count === 0) continue
-    sum += bill.amount * count
+): boolean {
+  if (!bill.is_active) return false
+  if (!countsTowardPlannedNeedsWants(bill, bucketsById?.values())) return false
+  if (bill.type === 'expense') return true
+  if (bill.type === 'transfer' && bucketsById) {
+    return isActivePlannedSinkingTransfer(bill.to_bucket_id, bucketsById)
   }
-  return sum
+  return false
 }
 
 /**
- * Planned needs for a YYYY-MM from Monthly Estimates only:
- * - Needs expense: non-recurring, or recurring weekly / every 2 weeks / monthly
- * - Needs transfer into a sinking fund tagged Needs (any schedule), when
- *   bucketsById is provided — matches History transfer used on the trackbar
- *
- * Ceiling uses template amount × occurrences. Skips do not shrink this
- * total (Month Budget leftover stays on Planned Needs). Pass
- * `skippedOccurrenceKeys` only if a caller still needs a skip-shrunk
- * operational sum. Pass `undefined` to ignore skips (payday / Settings).
- * Multi-month recurring Needs expenses (every 2+ months) and expenses on a
- * sinking-linked subcategory are excluded — those use the sinking envelope.
- * Income, Wants, and PYF (emergency/investment) transfers are excluded.
+ * Planned ceiling for a YYYY-MM from Monthly Estimates:
+ * expense lines on the short schedule, plus transfers into non-bonus sinking
+ * funds. The typed amount is the full line ceiling (any cushion lives there).
+ * Skips do not shrink Month Budget leftover; pass `undefined` to ignore skips.
+ * Multi-month recurring expenses and expenses on a sinking-linked subcategory
+ * are excluded — those use the sinking envelope.
+ * Income and PYF (emergency/investment) transfers are excluded.
  */
-export function sumPlannedNeeds(
+export function sumPlanned(
   bills: RecurringBill[],
   overridesByBillId: Map<string, RecurringBillMonthOverride>,
-  categoriesById: Map<string, Category>,
+  _categoriesById: Map<string, Category>,
   yearMonth: string,
   skippedOccurrenceKeys?: Set<string>,
   bucketsById?: Map<string, BucketBudgetRef>,
@@ -391,19 +266,7 @@ export function sumPlannedNeeds(
   let sum = 0
   for (const bill of bills) {
     if (!bill.is_active) continue
-    if (!countsTowardPlannedNeedsWants(bill, bucketsById?.values())) continue
-    let matches = false
-    if (bill.type === 'expense') {
-      matches = budgetGroupOfEstimate(bill, categoriesById) === 'needs'
-    } else if (bill.type === 'transfer' && bucketsById) {
-      matches =
-        budgetGroupOfActiveSinkingTransfer(
-          bill.to_bucket_id,
-          bucketsById,
-          categoriesById,
-        ) === 'needs'
-    }
-    if (!matches) continue
+    if (!isPlannedMonthBill(bill, bucketsById)) continue
     const override = overridesByBillId.get(bill.id)
     const count =
       skippedOccurrenceKeys === undefined
@@ -430,12 +293,11 @@ export type PlannedCeilingInput = {
 }
 
 /**
- * Planned Needs plafond for a month.
- * Settings → Money Plan and Plan → Month Budget must both call this.
+ * Planned plafond for a month.
  * Template amount × occurrences; skips and month overrides are ignored.
  */
-export function plannedNeedsCeiling(input: PlannedCeilingInput): number {
-  return sumPlannedNeeds(
+export function plannedCeiling(input: PlannedCeilingInput): number {
+  return sumPlanned(
     input.bills,
     EMPTY_MONTH_OVERRIDES,
     input.categoriesById,
@@ -445,37 +307,18 @@ export function plannedNeedsCeiling(input: PlannedCeilingInput): number {
   )
 }
 
-/**
- * Planned Wants plafond for a month.
- * Same contract as plannedNeedsCeiling (Payday / Month Budget).
- */
-export function plannedWantsCeiling(input: PlannedCeilingInput): number {
-  return sumCommittedWants(
-    input.bills,
-    EMPTY_MONTH_OVERRIDES,
-    input.categoriesById,
-    input.yearMonth,
-    undefined,
-    input.bucketsById,
-  )
-}
+/** @deprecated Use plannedCeiling. */
+export const plannedNeedsCeiling = plannedCeiling
 
-/** Actual transfers into sinking funds tagged Needs or Wants. */
-export function sumTransferActualsByBudgetGroup(
+/** Actual transfers into non-bonus sinking funds. */
+export function sumPlannedSinkingTransferActuals(
   transactions: TransactionWithCategory[],
   bucketsById: Map<string, BucketBudgetRef>,
-  group: 'needs' | 'wants',
-  categoriesById?: Map<string, Category>,
 ): number {
   let sum = 0
   for (const tx of transactions) {
     if (tx.type !== 'transfer' || tx.complete_later) continue
-    if (
-      budgetGroupOfTransferTo(tx.to_bucket_id, bucketsById, categoriesById) !==
-      group
-    ) {
-      continue
-    }
+    if (!isPlannedSinkingTransfer(tx.to_bucket_id, bucketsById)) continue
     sum += tx.amount
   }
   return sum
@@ -539,7 +382,7 @@ export function isFreeWantsExpense(tx: TransactionWithCategory): boolean {
   if (tx.type !== 'expense') return false
   if (tx.complete_later) return false
   if (tx.is_recurring) return false
-  return budgetGroupOfTx(tx) === 'wants'
+  return Boolean(tx.category_id)
 }
 
 export function wantsBudgetForMonth(

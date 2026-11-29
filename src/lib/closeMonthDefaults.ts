@@ -1,5 +1,6 @@
 /**
- * Close Month smart defaults for 2×4 allocation (Needs Side / Wants Side).
+ * Close Month leftover: one pool split across Emergency Fund, Investment,
+ * and Unplanned. Amounts must sum to the leftover. Buffer stays 0.
  */
 
 import type { MonthCloseAllocation } from './types'
@@ -16,40 +17,16 @@ export function allocationSum(a: MonthCloseAllocation): number {
 }
 
 /**
- * Needs Side = Planned Needs remaining + Buffer remaining.
- * If owedToEf > 0: fill EF first (up to debt), rest → Buffer carry.
- * Else: 100% Buffer carry.
+ * Default the full leftover to Emergency Fund, even when nothing is owed.
+ * Investment and Unplanned start at 0. The user can move amounts.
  */
-export function defaultNeedsSideAllocation(
-  needsSideRemaining: number,
-  owedToEf: number,
-): MonthCloseAllocation {
-  const remaining = Math.max(0, Math.round(needsSideRemaining))
-  if (remaining <= 0) return { ...ZERO_CLOSE_ALLOC }
-  const debt = Math.max(0, Math.round(owedToEf))
-  const toEf = Math.min(remaining, debt)
-  const toBuffer = remaining - toEf
-  return {
-    ef: toEf,
-    investment: 0,
-    buffer: toBuffer,
-    guiltFree: 0,
-  }
-}
-
-/**
- * Wants Side = Planned Wants remaining + Guilt-Free remaining.
- * Default: 100% Guilt-Free rollover.
- */
-export function defaultWantsSideAllocation(
-  wantsSideRemaining: number,
-): MonthCloseAllocation {
-  const remaining = Math.max(0, Math.round(wantsSideRemaining))
+export function defaultCloseAllocation(leftover: number): MonthCloseAllocation {
+  const remaining = Math.max(0, Math.round(leftover))
   if (remaining <= 0) return { ...ZERO_CLOSE_ALLOC }
   return {
-    ef: 0,
+    ef: remaining,
     investment: 0,
     buffer: 0,
-    guiltFree: remaining,
+    guiltFree: 0,
   }
 }

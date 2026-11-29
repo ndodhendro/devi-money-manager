@@ -56,10 +56,7 @@ import {
 } from '../lib/moneyPlan'
 import { isBlankSearch, matchesRecurringBillSearch } from '../lib/listSearch'
 import { PlanTitle } from '../lib/planSections'
-import {
-  estimatePlanBadgeGroup,
-  estimatePlanTag,
-} from '../lib/freeWants'
+import { estimatePlanTag } from '../lib/freeWants'
 import type { EfLoanSource, NewTransactionInput } from '../lib/types'
 import { ConfirmDialog } from './ConfirmDialog'
 import { GroupedListFrame } from './GroupedListFrame'
@@ -740,7 +737,6 @@ export function DueThisMonthChecklist({
                 is_recurring: true,
                 recurring_bill_id: bill.id,
                 complete_later: false,
-                budget_group: null,
               }
             : {
                 type: bill.type,
@@ -758,13 +754,6 @@ export function DueThisMonthChecklist({
                 is_recurring: true,
                 recurring_bill_id: bill.id,
                 complete_later: false,
-                budget_group:
-                  bill.type === 'expense'
-                    ? (bill.budget_group === 'needs' ||
-                      bill.budget_group === 'wants'
-                        ? bill.budget_group
-                        : null)
-                    : null,
               }
 
         const policy = await resolveMonthWritePolicy(occurredOn)
@@ -819,8 +808,7 @@ export function DueThisMonthChecklist({
             bucketsById: progressBucketsById,
             buckets: progressBuckets,
             yearMonth: policy.yearMonth,
-            bufferAllowance: allocation.buffer,
-            guiltFreeAllowance: allocation.guiltFree,
+            unplannedAllowance: allocation.unplanned,
             dueBillIdByTxId,
           })
           if (evalResult.borrowAmount > 0 && evalResult.source) {
@@ -1199,9 +1187,6 @@ export function DueThisMonthChecklist({
                     byId,
                     bucketsById,
                   )
-                  const budgetGroup = estimatePlanBadgeGroup(
-                    estimatePlanTag(bill, byId, bucketsById),
-                  )
                   const label =
                     bill.name.trim() ||
                     display.parentName ||
@@ -1274,7 +1259,6 @@ export function DueThisMonthChecklist({
                         showOccurrenceMeta ? occurredOn : undefined
                       }
                       currentMonthDone={currentMonthDone}
-                      budgetGroup={budgetGroup}
                       endAction={endAction}
                     />
                   )

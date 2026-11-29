@@ -9,19 +9,11 @@ import {
 import { supabase } from './supabase'
 import {
   isSinkingFundingSource,
-  type BudgetGroup,
   type Bucket,
   type BucketKind,
   type Category,
   type SinkingFundingSource,
 } from './types'
-
-function mapBudgetGroup(value: unknown): BudgetGroup | null {
-  if (value === 'needs' || value === 'wants') {
-    return value
-  }
-  return null
-}
 
 function mapFundingSource(value: unknown): SinkingFundingSource {
   return isSinkingFundingSource(value) ? value : 'monthly_estimate'
@@ -37,7 +29,6 @@ function mapBucket(row: Record<string, unknown>): Bucket {
       row.target_amount == null ? null : Number(row.target_amount),
     opening_balance: Number(row.opening_balance ?? 0),
     opening_transfers: Number(row.opening_transfers ?? 0),
-    budget_group: mapBudgetGroup(row.budget_group),
     funding_source: mapFundingSource(row.funding_source),
     parent_id:
       row.parent_id == null || row.parent_id === ''
@@ -52,14 +43,6 @@ function mapBucket(row: Record<string, unknown>): Bucket {
     is_system: Boolean(row.is_system),
     created_at: String(row.created_at),
   }
-}
-
-function isMissingBudgetGroupColumn(message: string): boolean {
-  const lower = message.toLowerCase()
-  return (
-    lower.includes('budget_group') ||
-    (lower.includes('schema cache') && lower.includes('budget'))
-  )
 }
 
 function isMissingParentColumn(message: string): boolean {
@@ -86,12 +69,6 @@ function isMissingFundingSourceColumn(message: string): boolean {
   )
 }
 
-function migrateBudgetGroupHint(): Error {
-  return new Error(
-    'Run migrate_buckets_budget_group.sql in Supabase to enable Needs/Wants on sinking funds',
-  )
-}
-
 function migrateParentHint(): Error {
   return new Error(
     'Run migrate_buckets_parent.sql in Supabase to enable nested savings buckets',
@@ -111,7 +88,6 @@ function migrateFundingSourceHint(): Error {
 }
 
 function throwMappedBucketError(message: string): never {
-  if (isMissingBudgetGroupColumn(message)) throw migrateBudgetGroupHint()
   if (isMissingParentColumn(message)) throw migrateParentHint()
   if (isMissingCategoryColumn(message)) throw migrateCategoryHint()
   if (isMissingFundingSourceColumn(message)) throw migrateFundingSourceHint()
@@ -264,7 +240,6 @@ async function fetchCategory(id: string): Promise<Category> {
     id: String(row.id),
     name: String(row.name),
     type: row.type as Category['type'],
-    budget_group: mapBudgetGroup(row.budget_group),
     icon: String(row.icon ?? '🏷️'),
     sort_order: Number(row.sort_order ?? 0),
     is_active: Boolean(row.is_active),
@@ -410,11 +385,6 @@ export async function ensureParentSinkingBucketForCategory(
     return existing
   }
 
-  const group =
-    cat.budget_group === 'wants' || cat.budget_group === 'needs'
-      ? cat.budget_group
-      : 'needs'
-
   const inactive = await findInactiveByCategoryId(parentCategoryId)
   if (inactive) {
     const { data, error } = await supabase
@@ -423,7 +393,6 @@ export async function ensureParentSinkingBucketForCategory(
         is_active: true,
         name: cat.name,
         icon: cat.icon || '🎯',
-        budget_group: group,
         parent_id: null,
         category_id: parentCategoryId,
         opening_balance: 0,
@@ -444,7 +413,6 @@ export async function ensureParentSinkingBucketForCategory(
       icon: cat.icon || '🎯',
       target_amount: null,
       opening_balance: 0,
-      budget_group: group,
       parent_id: null,
       category_id: parentCategoryId,
       sort_order: 0,
@@ -488,10 +456,6 @@ export async function createSinkingBucketFromCategory(
     throw new Error('Target amount is required')
   }
 
-  const group =
-    cat.budget_group === 'wants' || cat.budget_group === 'needs'
-      ? cat.budget_group
-      : 'needs'
   const funding_source: SinkingFundingSource = isSinkingFundingSource(
     input.funding_source,
   )
@@ -529,7 +493,6 @@ export async function createSinkingBucketFromCategory(
         target_amount,
         opening_balance: 0,
         opening_transfers: 0,
-        budget_group: group,
         funding_source,
         parent_id: parentBucket.id,
         category_id: cat.id,
@@ -549,7 +512,6 @@ export async function createSinkingBucketFromCategory(
         target_amount,
         opening_balance: 0,
         opening_transfers: 0,
-        budget_group: group,
         funding_source,
         parent_id: parentBucket.id,
         category_id: cat.id,
@@ -577,7 +539,6 @@ export type NewBucketInput = {
   icon: string
   target_amount: number
   opening_balance: number
-  budget_group: 'needs' | 'wants'
   funding_source?: SinkingFundingSource
   parent_id?: string | null
   category_id?: string | null
@@ -600,7 +561,6 @@ export type UpdateBucketInput = {
   target_amount?: number | null
   opening_balance?: number
   opening_transfers?: number
-  budget_group?: 'needs' | 'wants' | null
   funding_source?: SinkingFundingSource
   parent_id?: string | null
   is_active?: boolean
@@ -610,13 +570,6 @@ export async function updateBucket(
   id: string,
   patch: UpdateBucketInput,
 ): Promise<Bucket> {
-  if (
-    patch.budget_group != null &&
-    patch.budget_group !== 'needs' &&
-    patch.budget_group !== 'wants'
-  ) {
-    throw new Error('Pick Needs or Wants for this sinking fund')
-  }
   if (
     patch.funding_source != null &&
     !isSinkingFundingSource(patch.funding_source)
@@ -640,15 +593,13 @@ export async function updateBucket(
     }
     if (current.kind === 'checking') {
       delete nextPatch.target_amount
-      delete nextPatch.budget_group
     }
   }
 
-  // Category-linked sinking: name/icon/budget_group come from category.
+  // Category-linked sinking: name and icon come from the category.
   if (current.kind === 'sinking' && current.category_id) {
     delete nextPatch.name
     delete nextPatch.icon
-    delete nextPatch.budget_group
     delete nextPatch.parent_id
   }
 
@@ -801,26 +752,17 @@ export async function softDeleteBucketsForCategory(
   }
 }
 
-/**
- * Sync bucket name/icon/budget_group from its linked category.
- */
+/** Sync bucket name and icon from its linked category. */
 export async function syncBucketFromCategory(
   categoryId: string,
   fields: {
     name?: string
     icon?: string
-    budget_group?: BudgetGroup | null
   },
 ): Promise<void> {
   const patch: Record<string, unknown> = {}
   if (fields.name != null) patch.name = fields.name.trim()
   if (fields.icon != null) patch.icon = fields.icon
-  if (fields.budget_group !== undefined) {
-    patch.budget_group =
-      fields.budget_group === 'needs' || fields.budget_group === 'wants'
-        ? fields.budget_group
-        : 'needs'
-  }
   if (Object.keys(patch).length === 0) return
 
   const { error } = await supabase
@@ -860,12 +802,6 @@ export async function reparentSinkingForSubcategoryMove(
   const parentBucket =
     await ensureParentSinkingBucketForCategory(nextParentCategoryId)
 
-  const cat = await fetchCategory(subcategoryId)
-  const group =
-    cat.budget_group === 'wants' || cat.budget_group === 'needs'
-      ? cat.budget_group
-      : 'needs'
-
   const parentChanged = childBucket.parent_id !== parentBucket.id
   if (parentChanged) {
     const siblings = active.filter(
@@ -886,15 +822,11 @@ export async function reparentSinkingForSubcategoryMove(
 
   const previousParentId = childBucket.parent_id
 
-  if (!parentChanged && childBucket.budget_group === group) return
+  if (!parentChanged) return
 
   const { error } = await supabase
     .from('buckets')
-    .update(
-      parentChanged
-        ? { parent_id: parentBucket.id, budget_group: group }
-        : { budget_group: group },
-    )
+    .update({ parent_id: parentBucket.id })
     .eq('id', childBucket.id)
   if (error) throwMappedBucketError(error.message)
   if (parentChanged) {
@@ -954,11 +886,6 @@ export async function relinkSinkingBucketToSubcategory(
     nextCat.parent_id,
   )
 
-  const group =
-    nextCat.budget_group === 'wants' || nextCat.budget_group === 'needs'
-      ? nextCat.budget_group
-      : 'needs'
-
   const previousParentId = current.parent_id
 
   const { data, error } = await supabase
@@ -968,7 +895,6 @@ export async function relinkSinkingBucketToSubcategory(
       parent_id: parentBucket.id,
       name: nextCat.name,
       icon: nextCat.icon || '🎯',
-      budget_group: group,
     })
     .eq('id', bucketId)
     .select('*')

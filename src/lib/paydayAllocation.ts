@@ -1,7 +1,6 @@
 import {
-  budgetGroupOfTransferTo,
-  plannedNeedsCeiling,
-  plannedWantsCeiling,
+  isActivePlannedSinkingTransfer,
+  plannedCeiling,
 } from './freeWants'
 import {
   resolveEstimateAmount,
@@ -57,14 +56,11 @@ export interface PaydayAllocation {
   totalIncome: number
   /** THR + Performance Bonus for the month. */
   bonusIncome: number
-  plannedNeeds: number
-  plannedWants: number
-  /** Buffer = round(Planned Needs × bufferPct / 100). */
-  buffer: number
-  bufferPct: number
-  /** Guilt-Free Fund after Needs, Buffer, Wants, and sinking. */
-  guiltFree: number
-  /** EF + Inv + untagged sinking (Needs/Wants sinking lives in Planned). */
+  /** Sum of Monthly Estimate lines on the Planned ceiling. */
+  planned: number
+  /** Regular income − Planned − Pay Yourself First, plus opening carry. */
+  unplanned: number
+  /** Emergency Fund + Investment transfers (outside Planned). */
   sinkingTotal: number
   emergencyName: string
   emergencyAmount: number
@@ -89,7 +85,6 @@ export type PaydayBucketRef = Pick<
   | 'name'
   | 'kind'
   | 'icon'
-  | 'budget_group'
   | 'funding_source'
   | 'balance'
   | 'target_amount'
@@ -112,11 +107,9 @@ export interface BuildPaydayAllocationInput {
   yearMonth: string
   emergencyPct: number
   investmentPct: number
-  /** Buffer as % of Planned Needs (default 10). */
-  bufferPct?: number
-  /** Opening Buffer carry from prior month close (default 0). */
+  /** Opening Buffer carry from a legacy close (folded into Unplanned). */
   openingBufferCarry?: number
-  /** Opening Guilt-Free carry from prior month close (default 0). */
+  /** Opening Guilt-Free / Unplanned carry from the prior close. */
   openingGuiltFreeCarry?: number
 }
 
@@ -156,18 +149,13 @@ function activeBucketNameByKind(
 }
 
 /**
- * Sinking transfers tagged Needs/Wants count under Planned Needs/Wants
- * (and History used), not under Payday Sinking — avoid double-count.
+ * Non-bonus sinking transfers sit on Planned, not in the PYF subtraction.
  */
-function isPlannedNeedsOrWantsSinkingTransfer(
+function isPlannedSinkingTransferBill(
   bill: RecurringBill,
   bucketsById: Map<string, PaydayBucketRef>,
-  categoriesById: Map<string, Category>,
 ): boolean {
-  return (
-    budgetGroupOfTransferTo(bill.to_bucket_id, bucketsById, categoriesById) !=
-    null
-  )
+  return isActivePlannedSinkingTransfer(bill.to_bucket_id, bucketsById)
 }
 
 /**
@@ -332,39 +320,25 @@ export function buildBonusAllocation(input: {
  * so legacy rows do not affect the pool).
  * `income` must be regular monthly income (no THR / Performance Bonus).
  *
- * Planned Needs/Wants ceilings ignore skips so Close Month leftover stays
- * on those tracks (skipped due items are operational, not a smaller plan).
+ * Planned ceiling ignores skips so Close Month leftover stays on that track.
  * Expense estimates on a sinking-linked subcategory are excluded from
  * Planned cash — spend from that envelope does not use this month's budget.
- * Buffer = round(Planned Needs × bufferPct / 100) + opening Buffer carry.
- * Guilt-Free = income − Needs − buffer − Wants − sinking
- *   + opening Guilt-Free carry.
- * Sinking = EF / Inv / untagged sinking only (Needs/Wants sinking is in Planned).
+ * Unplanned = income − Planned − Emergency/Investment
+ *   + opening carry (legacy Buffer + Guilt-Free, or the prior Unplanned carry).
+ * Non-bonus sinking transfers are inside Planned, so they are not subtracted again.
  */
 export function computeGuiltFreePools(input: BuildPaydayAllocationInput): {
   income: number
-  plannedNeeds: number
-  plannedWants: number
-  buffer: number
-  bufferPct: number
+  planned: number
   sinkingTotal: number
-  guiltFree: number
+  unplanned: number
 } {
   const income = Math.max(0, input.income)
-  const bufferPct = Math.max(0, input.bufferPct ?? 10)
-  const openingBufferCarry = Math.max(0, Math.round(input.openingBufferCarry ?? 0))
-  const openingGuiltFreeCarry = Math.max(
-    0,
-    Math.round(input.openingGuiltFreeCarry ?? 0),
-  )
+  const openingCarry =
+    Math.max(0, Math.round(input.openingBufferCarry ?? 0)) +
+    Math.max(0, Math.round(input.openingGuiltFreeCarry ?? 0))
 
-  const plannedNeeds = plannedNeedsCeiling({
-    bills: input.bills,
-    categoriesById: input.categoriesById,
-    bucketsById: input.bucketsById,
-    yearMonth: input.yearMonth,
-  })
-  const plannedWants = plannedWantsCeiling({
+  const planned = plannedCeiling({
     bills: input.bills,
     categoriesById: input.categoriesById,
     bucketsById: input.bucketsById,
@@ -381,15 +355,9 @@ export function computeGuiltFreePools(input: BuildPaydayAllocationInput): {
   let sinkingTotal = 0
   for (const bill of input.bills) {
     if (!bill.is_active) continue
-    if (!isSavingsTransferDestination(bill, input.bucketsById)) continue
-    if (
-      isPlannedNeedsOrWantsSinkingTransfer(
-        bill,
-        input.bucketsById,
-        input.categoriesById,
-      )
-    )
-      continue
+    const dest = isSavingsTransferDestination(bill, input.bucketsById)
+    if (dest !== 'emergency' && dest !== 'investment') continue
+    if (isPlannedSinkingTransferBill(bill, input.bucketsById)) continue
     const override = input.overridesByBillId.get(bill.id)
     const count = estimateOccurrenceCount(
       bill,
@@ -402,21 +370,13 @@ export function computeGuiltFreePools(input: BuildPaydayAllocationInput): {
     sinkingTotal += unit * count
   }
 
-  const baseBuffer = Math.round((plannedNeeds * bufferPct) / 100)
-  const buffer = baseBuffer + openingBufferCarry
-  const guiltFree =
-    Math.max(
-      0,
-      income - plannedNeeds - buffer - plannedWants - sinkingTotal,
-    ) + openingGuiltFreeCarry
+  const unplanned =
+    Math.max(0, income - planned - sinkingTotal) + openingCarry
   return {
     income,
-    plannedNeeds,
-    plannedWants,
-    buffer,
-    bufferPct,
+    planned,
     sinkingTotal,
-    guiltFree,
+    unplanned,
   }
 }
 
@@ -425,23 +385,19 @@ export function computeFreeGuilty(input: BuildPaydayAllocationInput) {
   const base = computeGuiltFreePools(input)
   return {
     income: base.income,
-    plannedNeeds: base.plannedNeeds,
-    plannedWants: base.plannedWants,
+    planned: base.planned,
     sinkingTotal: base.sinkingTotal,
-    freeGuilty: base.guiltFree,
+    freeGuilty: base.unplanned,
   }
 }
 
 /**
  * Payday ritual totals for a month.
  *
- * Planned Needs / Wants = short-schedule expenses + transfers into sinking
- * funds tagged Needs/Wants (template ceilings).
- * Buffer = % of Planned Needs (overspend reserve).
- * Guilt-Free Fund = regular income − needs − buffer − wants − sinking
- * (THR / Performance Bonus excluded from Guilt-Free Fund).
- * Sinking = transfers into EF / Inv / sinking without Needs/Wants tag
- * (EF & Inv amounts from Money Plan % of regular income).
+ * Planned = short-schedule expenses + transfers into non-bonus sinking funds.
+ * Unplanned = regular income − Planned − Emergency/Investment
+ * (THR / Performance Bonus excluded).
+ * Emergency and Investment amounts come from Money Plan % of regular income.
  * Bonus = fill bonus-funded sinking gaps, then remainder → EF/Inv by % ratio.
  */
 export function buildPaydayAllocation(
@@ -545,11 +501,8 @@ export function buildPaydayAllocation(
     income: base.income,
     totalIncome: base.income + bonusIncome,
     bonusIncome,
-    plannedNeeds: base.plannedNeeds,
-    plannedWants: base.plannedWants,
-    buffer: base.buffer,
-    bufferPct: base.bufferPct,
-    guiltFree: base.guiltFree,
+    planned: base.planned,
+    unplanned: base.unplanned,
     sinkingTotal: base.sinkingTotal,
     emergencyName,
     emergencyAmount,

@@ -3,7 +3,6 @@ import type {
   BucketKind,
   BucketTreeNode,
   BucketWithBalance,
-  BudgetGroup,
   Category,
 } from './types'
 
@@ -23,17 +22,7 @@ export function compareBucketNameAsc(a: string, b: string): number {
   return a.localeCompare(b, 'en', { sensitivity: 'base' })
 }
 
-/** Needs before Wants; unknown/null last. */
-function budgetGroupSortRank(group: BudgetGroup | null | undefined): number {
-  if (group === 'needs') return 0
-  if (group === 'wants') return 1
-  return 2
-}
-
-type BucketSortFields = Pick<
-  Bucket,
-  'kind' | 'name' | 'budget_group' | 'target_amount'
-> &
+type BucketSortFields = Pick<Bucket, 'kind' | 'name' | 'target_amount'> &
   Partial<Pick<Bucket, 'category_id'>>
 
 /**
@@ -82,20 +71,9 @@ export function compareSinkingByCategorySequence(
   return compareBucketNameAsc(ra.name, rb.name)
 }
 
-/** Sinking only: Needs → Wants → name ascending (legacy fallback). */
-export function compareSinkingByGroupThenName(
-  a: Pick<Bucket, 'budget_group' | 'name'>,
-  b: Pick<Bucket, 'budget_group' | 'name'>,
-): number {
-  const byGroup =
-    budgetGroupSortRank(a.budget_group) - budgetGroupSortRank(b.budget_group)
-  if (byGroup !== 0) return byGroup
-  return compareBucketNameAsc(a.name, b.name)
-}
-
 /**
  * Within a kind section:
- * - sinking: Needs → Wants, then target amount desc, then name asc
+ * - sinking: target amount desc, then name asc
  *   (prefer compareSinkingByCategorySequence when categories are available)
  * - other kinds: name ascending
  */
@@ -104,16 +82,9 @@ export function compareBucketsWithinKind(
   b: BucketSortFields,
 ): number {
   if (a.kind === 'sinking' && b.kind === 'sinking') {
-    const byGroupThenName = compareSinkingByGroupThenName(a, b)
-    if (
-      budgetGroupSortRank(a.budget_group) ===
-      budgetGroupSortRank(b.budget_group)
-    ) {
-      const amountA = a.target_amount ?? 0
-      const amountB = b.target_amount ?? 0
-      if (amountA !== amountB) return amountB - amountA
-    }
-    return byGroupThenName
+    const amountA = a.target_amount ?? 0
+    const amountB = b.target_amount ?? 0
+    if (amountA !== amountB) return amountB - amountA
   }
   return compareBucketNameAsc(a.name, b.name)
 }
@@ -136,7 +107,7 @@ export function compareBucketsWithinKindWithCategories(
 
 /**
  * Transfer From/To picker order: kind sections, then within sinking
- * Needs → Wants → name (no amount) — or category sequence when provided.
+ * name (no amount) — or category sequence when provided.
  */
 export function compareBucketsForPicker(
   a: BucketSortFields,
@@ -150,7 +121,7 @@ export function compareBucketsForPicker(
     if (categoriesById && categoriesById.size > 0) {
       return compareSinkingByCategorySequence(a, b, categoriesById)
     }
-    return compareSinkingByGroupThenName(a, b)
+    return compareBucketNameAsc(a.name, b.name)
   }
   return compareBucketNameAsc(a.name, b.name)
 }

@@ -188,7 +188,6 @@ export function computeDerivedEfOwed(input: {
   settings: {
     emergencyPct: number
     investmentPct: number
-    bufferPct: number
   }
   closes: MonthClose[]
 }): DerivedEfOwed {
@@ -221,7 +220,6 @@ export function computeDerivedEfOwed(input: {
         name: b.name,
         kind: b.kind,
         icon: b.icon,
-        budget_group: b.budget_group,
         funding_source: b.funding_source,
         balance: 0,
         target_amount: b.target_amount,
@@ -278,7 +276,6 @@ export function computeDerivedEfOwed(input: {
       yearMonth,
       emergencyPct: input.settings.emergencyPct,
       investmentPct: input.settings.investmentPct,
-      bufferPct: input.settings.bufferPct,
       openingBufferCarry: carry.buffer,
       openingGuiltFreeCarry: carry.guiltFree,
     })
@@ -306,31 +303,12 @@ export function computeDerivedEfOwed(input: {
       dueBillIdByTxId,
     })
     const monthTxsById = new Map(monthTxs.map((tx) => [tx.id, tx] as const))
-    const bufferBorrows = borrowAmountsExceedingTrackAllowance({
-      demandByTxId: demand.bufferByTxId,
+    const unplannedBorrows = borrowAmountsExceedingTrackAllowance({
+      demandByTxId: demand.unplannedByTxId,
       transactionsById: monthTxsById,
-      allowance: pools.buffer,
+      allowance: pools.unplanned,
     })
-    const gfBorrows = borrowAmountsExceedingTrackAllowance({
-      demandByTxId: demand.guiltFreeByTxId,
-      transactionsById: monthTxsById,
-      allowance: pools.guiltFree,
-    })
-    for (const [txId, amount] of bufferBorrows) {
-      const tx = monthTxsById.get(txId)
-      if (!tx || amount <= 0) continue
-      loans.push({
-        transactionId: tx.id,
-        yearMonth,
-        source: 'buffer',
-        amount,
-        outstanding: amount,
-        occurredOn: String(tx.occurred_on),
-        sortOrder: Number(tx.sort_order ?? 0),
-        createdAt: String(tx.created_at ?? ''),
-      })
-    }
-    for (const [txId, amount] of gfBorrows) {
+    for (const [txId, amount] of unplannedBorrows) {
       const tx = monthTxsById.get(txId)
       if (!tx || amount <= 0) continue
       loans.push({
@@ -361,12 +339,10 @@ export function computeDerivedEfOwed(input: {
 }
 
 function mapCategoryRow(row: Record<string, unknown>): Category {
-  const group = row.budget_group
   return {
     id: String(row.id),
     name: String(row.name),
     type: row.type as Category['type'],
-    budget_group: group === 'needs' || group === 'wants' ? group : null,
     icon: String(row.icon ?? '🏷️'),
     sort_order: Number(row.sort_order ?? 0),
     is_active: Boolean(row.is_active),
@@ -417,7 +393,6 @@ export async function fetchDerivedEfOwed(): Promise<DerivedEfOwed> {
     settings: {
       emergencyPct: settings.emergency_fund_pct,
       investmentPct: settings.investment_pct,
-      bufferPct: settings.buffer_pct,
     },
     closes,
   })

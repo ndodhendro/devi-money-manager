@@ -24,7 +24,7 @@ import {
   upcomingEstimateProgressAmountByBillId,
 } from '../../lib/estimateProgress'
 import { formatPctLabel, formatRupiah, noteOrDefault, todayIso } from '../../lib/format'
-import { plannedNeedsCeiling } from '../../lib/freeWants'
+import { plannedCeiling } from '../../lib/freeWants'
 import { checkingBucketIdSet } from '../../lib/freeGuiltyProgress'
 import {
   isBlankSearch,
@@ -66,8 +66,6 @@ import {
   sinkingMonthTransferTarget,
 } from '../../lib/sinkingTransferArrears'
 import {
-  BUDGET_GROUP_BAR_CLASS,
-  BUDGET_GROUP_LABELS,
   BUCKET_KIND_LABELS,
   type BucketKind,
   type BucketTreeNode,
@@ -251,7 +249,7 @@ export function PlanMonthlyProgress() {
   )
   const plannedNeeds = useMemo(
     () =>
-      plannedNeedsCeiling({
+      plannedCeiling({
         bills,
         categoriesById,
         bucketsById,
@@ -713,7 +711,6 @@ export function PlanMonthlyProgress() {
       )
       return matchesRecurringBillSearch(estimateSearchQuery, bill, display, {
         amount: row.planned,
-        planTag: BUDGET_GROUP_LABELS[row.group],
         meta: `${row.actual} ${row.remaining}`,
       })
     })
@@ -1002,12 +999,11 @@ export function PlanMonthlyProgress() {
                                 childIcon: display.childIcon,
                                 childName: display.childName,
                                 note: noteOrDefault(bill.name),
-                                budgetGroup: row.group,
                                 owner: bill.owner,
                                 circle: display.circle,
                                 isTransfer: display.isTransfer,
                               }}
-                              barClass={BUDGET_GROUP_BAR_CLASS[row.group]}
+                              barClass="bg-neutral-800 dark:bg-neutral-200"
                               mode="ceiling"
                               progressKind={
                                 display.isTransfer ? 'fund' : 'spend'

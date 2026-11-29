@@ -94,8 +94,7 @@ export function useHistoryTxMeta(input: {
         transactions,
         checkingBucketIds: checkingIds,
         estimateCoverageKeys,
-        bufferAllowance: allocation.buffer,
-        guiltFreeAllowance: allocation.guiltFree,
+        unplannedAllowance: allocation.unplanned,
         dueBillIdByTxId,
       })) {
         ids.add(id)

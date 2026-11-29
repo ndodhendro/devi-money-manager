@@ -17,9 +17,7 @@ import {
   amountToneClass,
   formatRupiah,
 } from '../lib/format'
-import { budgetGroupOfTx } from '../lib/moneyPlan'
 import {
-  BUDGET_GROUP_COLOR,
   categoryIcon,
   isCircle,
   type Circle,
@@ -55,13 +53,6 @@ export function Dashboard() {
     .filter((t) => t.type === 'expense')
     .reduce((sum, t) => sum + t.amount, 0)
   const net = totalIncome - totalExpense
-
-  const needsTotal = filtered
-    .filter((t) => t.type === 'expense' && budgetGroupOfTx(t) === 'needs')
-    .reduce((sum, t) => sum + t.amount, 0)
-  const wantsTotal = filtered
-    .filter((t) => t.type === 'expense' && budgetGroupOfTx(t) === 'wants')
-    .reduce((sum, t) => sum + t.amount, 0)
 
   const expenseByCategory = useMemo(() => {
     const map = new Map<
@@ -106,25 +97,6 @@ export function Dashboard() {
     }
     return slices
   }, [expenseByCategory])
-
-  const needsWantsSlices: ChartSlice[] = useMemo(
-    () =>
-      [
-        {
-          key: 'needs',
-          label: 'Needs',
-          value: needsTotal,
-          color: BUDGET_GROUP_COLOR.needs,
-        },
-        {
-          key: 'wants',
-          label: 'Wants',
-          value: wantsTotal,
-          color: BUDGET_GROUP_COLOR.wants,
-        },
-      ].filter((s) => s.value > 0),
-    [needsTotal, wantsTotal],
-  )
 
   const topBars = categorySlices.slice(0, 5)
 
@@ -193,15 +165,6 @@ export function Dashboard() {
               centerSub={formatRupiah(totalExpense)}
             />
           </section>
-
-          {needsWantsSlices.length > 0 && (
-            <section className="mt-4 rounded-xl bg-white p-4 shadow-sm dark:bg-neutral-800">
-              <p className="mb-3 text-sm font-medium text-neutral-600 dark:text-neutral-300">
-                Spending Split
-              </p>
-              <DonutChart slices={needsWantsSlices} />
-            </section>
-          )}
 
           <section className="mt-4 rounded-xl bg-white p-4 shadow-sm dark:bg-neutral-800">
             <p className="mb-3 text-sm font-medium text-neutral-600 dark:text-neutral-300">
