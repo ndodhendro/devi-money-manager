@@ -920,7 +920,8 @@ export function sumCappedEstimateActual(
  * Unchecked occurrence amount for one recurring bill in a month.
  * Skipped and checklist-checked dates are always omitted.
  * By default only future dates count; pass `includeDue` to also count
- * today/past due dates that are still unchecked (Estimate Progress shadow).
+ * today/past due dates that are still not submitted (Month Budget Upcoming
+ * and Estimate Progress shadow).
  */
 function upcomingAmountForRecurringBill(
   bill: RecurringBill,
@@ -956,11 +957,14 @@ function upcomingAmountForRecurringBill(
 }
 
 /**
- * Unchecked future occurrences (Upcoming) per Month Budget line
+ * Unchecked occurrences (Upcoming) per Month Budget line
  * (Needs/Wants expenses and sinking transfers).
+ * Includes future dates and today/past dates that are still not submitted.
+ * A submitted date leaves Upcoming; if that submit is below the estimate,
+ * the gap stays in "left after expected" via allowance − used.
  * Uses the estimate for weekly/biweekly remaining dates (not a this-month
  * override from an earlier underspend). Monthly uses override, else template.
- * Skipped / checked / due (today or past) dates are omitted.
+ * Skipped and checklist-checked dates are omitted.
  */
 export function upcomingExpenseAmountByBillId(input: {
   bills: RecurringBill[]
@@ -985,6 +989,7 @@ export function upcomingExpenseAmountByBillId(input: {
       input.overridesByBillId.get(bill.id),
       input.skippedOccurrenceKeys,
       input.logByOccurrenceKey,
+      { includeDue: true },
     )
     if (upcoming > 0) byBillId.set(bill.id, upcoming)
   }
@@ -1128,9 +1133,10 @@ function trimProjectionItems(
 
 /**
  * Items behind Month Budget Upcoming (Planned Needs / Planned Wants):
- * unchecked future occurrences on recurring lines, each capped to the room
- * left on its line. Passing the track's displayed Upcoming as `limit`
- * guarantees the rows sum to that number.
+ * unchecked occurrences on recurring lines, including today/past dates that
+ * are not submitted yet. Each amount is capped to the room left on its line.
+ * Passing the track's displayed Upcoming as `limit` guarantees the rows sum
+ * to that number.
  */
 export function listMonthBudgetUpcomingItems(input: {
   estimateRows: EstimateProgressRow[]
@@ -1158,7 +1164,6 @@ export function listMonthBudgetUpcomingItems(input: {
       override,
     )) {
       if (room <= 0) break
-      if (occurredOn <= input.today) continue
       if (
         isOccurrenceSkipped(
           bill.id,

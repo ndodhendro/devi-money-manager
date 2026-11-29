@@ -23,7 +23,7 @@ export function Settings({ onProfileReset }: SettingsProps) {
   }
 
   return (
-    <div className="mx-auto max-w-md px-4 pt-5 pb-24">
+    <div className="mx-auto flex min-h-dvh max-w-md flex-col px-4 pt-5 pb-[calc(5.25rem+env(safe-area-inset-bottom))]">
       <PageTitle icon={NavIcon.settings}>Settings</PageTitle>
 
       <div className="mt-5 rounded-xl bg-white p-4 shadow-sm dark:bg-neutral-800">
@@ -48,7 +48,7 @@ export function Settings({ onProfileReset }: SettingsProps) {
         ))}
       </div>
 
-      <div className="mt-10 pb-2 text-center text-xs text-neutral-400 dark:text-neutral-500">
+      <div className="mt-auto pt-10 text-center text-xs text-neutral-400 dark:text-neutral-500">
         <p>Made by Ndod ❤️</p>
         <p className="mt-1">v{APP_VERSION}</p>
       </div>

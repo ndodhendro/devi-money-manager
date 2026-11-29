@@ -583,8 +583,9 @@ export interface BudgetTrackProgress {
   used: number
   remaining: number
   /**
-   * Unchecked future estimate occurrences (Upcoming), capped to remaining
-   * room on each Planned line. 0 on Buffer / Guilt-Free.
+   * Unchecked estimate occurrences still not submitted (Upcoming), including
+   * dates that are already due. Capped to remaining room on each Planned
+   * line. 0 on Buffer / Guilt-Free.
    */
   upcoming: number
   /**
@@ -687,8 +688,10 @@ function emptyTrackUpcoming(): {
 
 /**
  * Dated Upcoming plus remaining unscheduled (non-recurring) estimate room
- * on Planned Needs / Planned Wants. Due, skipped, and checked dates are
- * excluded from Upcoming.
+ * on Planned Needs / Planned Wants. Upcoming includes future dates and
+ * today/past dates that are not submitted yet. Skipped and checked dates
+ * are excluded. A partial submit leaves Upcoming; the unspent gap stays in
+ * left after expected.
  */
 export function computeMonthBudgetUpcoming(input: {
   estimateRows: EstimateProgressRow[]

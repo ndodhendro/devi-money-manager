@@ -96,7 +96,7 @@ export function monthBudgetDetailDescription(
   const track = group === 'needs' ? 'Buffer' : 'Guilt-Free Fund'
   switch (kind) {
     case 'upcoming':
-      return `Unchecked future ${label} estimates that still fit on Planned ${label}.`
+      return `Due and upcoming ${label} estimates that are not submitted yet and still fit on Planned ${label}.`
     case 'unscheduled':
       return `Remaining room on ${label} estimates without a due date.`
     case 'planned-overspend':
