@@ -10,11 +10,11 @@ import {
 import {
   HISTORY_OVERSPEND_LABEL,
   HISTORY_PLAN_KIND_LABELS,
+  HISTORY_PLAN_KIND_TEXT_CLASS,
   type HistoryPlanKind,
 } from '../lib/freeGuiltyProgress'
 import {
   categoryDisplayParts,
-  CIRCLE_TEXT_CLASS,
   formatTransferLabel,
   formatTransferToLabel,
   isCircle,
@@ -147,11 +147,7 @@ export function HistoryTxRowBody({
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3">
                 {planKind ? (
                   <p
-                    className={`truncate text-left text-xs font-medium leading-none ${
-                      planKind === 'unplanned'
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : CIRCLE_TEXT_CLASS.hd_family
-                    }`}
+                    className={`truncate text-left text-xs font-medium leading-none ${HISTORY_PLAN_KIND_TEXT_CLASS[planKind]}`}
                   >
                     {HISTORY_PLAN_KIND_LABELS[planKind]}
                   </p>
@@ -161,7 +157,7 @@ export function HistoryTxRowBody({
                   </span>
                 )}
                 {showOverspendLabel ? (
-                  <p className="truncate text-xs font-medium leading-none whitespace-nowrap text-amber-700 dark:text-amber-300">
+                  <p className={`truncate text-xs font-medium leading-none whitespace-nowrap ${AMOUNT_OUT_CLASS}`}>
                     {HISTORY_OVERSPEND_LABEL}
                   </p>
                 ) : null}

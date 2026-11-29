@@ -37,6 +37,7 @@ import {
   monthBudgetDetailDescription,
   monthBudgetDetailIcon,
   monthBudgetDetailTitle,
+  monthBudgetHeaderAmountByTxId,
   monthBudgetOverspendAmountByTxId,
   type MonthBudgetDetailKind,
 } from '../../lib/monthBudgetDetail'
@@ -106,7 +107,10 @@ function MonthBudgetDetailContent({
       allocation,
     })
 
-  const isTxKind = kind === 'planned-overspend' || kind === 'unplanned-overspend'
+  const isOverspendKind =
+    kind === 'planned-overspend' || kind === 'unplanned-overspend'
+  const isUsedKind = kind === 'planned' || kind === 'unplanned'
+  const isTxKind = isOverspendKind || isUsedKind
   const [openSwipeId, setOpenSwipeId] = useState<string | null>(null)
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -118,19 +122,34 @@ function MonthBudgetDetailContent({
 
   const txRows = useMemo(() => {
     if (!isTxKind) return []
-    const amountById = monthBudgetOverspendAmountByTxId({
-      kind,
-      bills,
-      overridesByBillId: overrideByBillId,
-      skippedOccurrenceKeys,
-      categoriesById,
-      bucketsById,
-      yearMonth,
-      transactions,
-      checkingBucketIds: checkingIds,
-      estimateCoverageKeys,
-      dueBillIdByTxId,
-    })
+    if (kind === 'unplanned-overspend' && !progress) return []
+    const amountById = isUsedKind
+      ? monthBudgetHeaderAmountByTxId({
+          bills,
+          overridesByBillId: overrideByBillId,
+          skippedOccurrenceKeys,
+          categoriesById,
+          bucketsById,
+          yearMonth,
+          transactions,
+          checkingBucketIds: checkingIds,
+          estimateCoverageKeys,
+          dueBillIdByTxId,
+        })[kind === 'planned' ? 'plannedByTxId' : 'unplannedByTxId']
+      : monthBudgetOverspendAmountByTxId({
+          kind: kind === 'planned-overspend' ? 'planned-overspend' : 'unplanned-overspend',
+          unplannedAllowance: progress?.unplanned.allowance,
+          bills,
+          overridesByBillId: overrideByBillId,
+          skippedOccurrenceKeys,
+          categoriesById,
+          bucketsById,
+          yearMonth,
+          transactions,
+          checkingBucketIds: checkingIds,
+          estimateCoverageKeys,
+          dueBillIdByTxId,
+        })
     const rows: Array<{ tx: TransactionWithCategory; amount: number }> = []
     for (const tx of transactions) {
       const amount = Math.round(amountById.get(tx.id) ?? 0)
@@ -139,7 +158,9 @@ function MonthBudgetDetailContent({
     return rows
   }, [
     isTxKind,
+    isUsedKind,
     kind,
+    progress,
     bills,
     overrideByBillId,
     skippedOccurrenceKeys,
@@ -286,8 +307,12 @@ function MonthBudgetDetailContent({
         <HistoryTxRowBody
           tx={tx}
           sinkingCategoryIds={sinkingCategoryIds}
-          planKind={planKindByTxId.get(tx.id)}
-          showOverspendLabel
+          planKind={
+            kind === 'planned' || kind === 'unplanned'
+              ? kind
+              : planKindByTxId.get(tx.id)
+          }
+          showOverspendLabel={isOverspendKind}
           amountOverride={amount}
         />
       </HistoryTxSwipeRow>
@@ -357,7 +382,11 @@ function MonthBudgetDetailContent({
               </p>
               <p
                 className={`truncate text-[11px] font-semibold leading-tight ${
-                  isTxKind ? AMOUNT_OUT_CLASS : amountToneClass(true)
+                  isOverspendKind
+                    ? AMOUNT_OUT_CLASS
+                    : isUsedKind
+                      ? 'text-neutral-800 dark:text-white'
+                      : amountToneClass(true)
                 }`}
               >
                 {formatRupiah(total)}

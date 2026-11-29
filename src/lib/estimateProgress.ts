@@ -536,9 +536,9 @@ function addTrackDemand(
 }
 
 /**
- * Per-tx Buffer / Guilt-Free demand from estimate-line overage only
- * (Main/checking). Planned is consumed oldest-first; only the portion
- * above planned (and later matches on that line) counts.
+ * Per-tx split of estimate-line matches (Main/checking). Planned is
+ * consumed oldest-first: `plannedByTxId` is the portion that still fits,
+ * `lineExcessByTxId` is the portion above the line.
  */
 export function monthBudgetFlexibleTrackDemandByTxId(input: {
   bills: RecurringBill[]
@@ -551,8 +551,12 @@ export function monthBudgetFlexibleTrackDemandByTxId(input: {
   checkingBucketIds: Set<string>
   dueBillIdByTxId?: Map<string, string>
 }): {
+  /** Portion of each match that still fits on the estimate line (Planned used). */
+  plannedByTxId: Map<string, number>
+  /** Portion above the line, oldest-first (also charged to Unplanned). */
   lineExcessByTxId: Map<string, number>
 } {
+  const plannedByTxId = new Map<string, number>()
   const lineExcessByTxId = new Map<string, number>()
   const assignedTxIds = new Set<string>()
   const matchOpts = {
@@ -584,9 +588,6 @@ export function monthBudgetFlexibleTrackDemandByTxId(input: {
     )
     for (const tx of matched) assignedTxIds.add(tx.id)
 
-    const actual = matched.reduce((sum, tx) => sum + tx.amount, 0)
-    if (actual <= planned) continue
-
     const oldestFirst = [...matched].sort(compareTransactionsChrono)
     let remaining = planned
     for (const tx of oldestFirst) {
@@ -595,15 +596,17 @@ export function monthBudgetFlexibleTrackDemandByTxId(input: {
         continue
       }
       if (tx.amount > remaining) {
+        addTrackDemand(plannedByTxId, tx.id, remaining)
         addTrackDemand(lineExcessByTxId, tx.id, tx.amount - remaining)
         remaining = 0
         continue
       }
+      addTrackDemand(plannedByTxId, tx.id, tx.amount)
       remaining -= tx.amount
     }
   }
 
-  return { lineExcessByTxId }
+  return { plannedByTxId, lineExcessByTxId }
 }
 
 /**
@@ -806,7 +809,7 @@ function upcomingAmountForRecurringBill(
  * (Needs/Wants expenses and sinking transfers).
  * Includes future dates and today/past dates that are still not submitted.
  * A submitted date leaves Upcoming; if that submit is below the estimate,
- * the gap stays in "left after expected" via allowance − used.
+ * the gap stays in Underspend via allowance − used.
  * Uses the estimate for weekly/biweekly remaining dates (not a this-month
  * override from an earlier underspend). Monthly uses override, else template.
  * Skipped and checklist-checked dates are omitted.

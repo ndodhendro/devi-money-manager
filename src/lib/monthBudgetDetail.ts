@@ -1,4 +1,5 @@
 import {
+  borrowAmountsExceedingTrackAllowance,
   monthBudgetFlexibleTrackDemandByTxId,
   type EstimateBucketRef,
 } from './estimateProgress'
@@ -11,11 +12,14 @@ import type { Category, TransactionWithCategory } from './types'
 
 /**
  * `upcoming` / `unscheduled` list estimate lines (projections, no transaction
- * yet). `planned-overspend` / `unplanned-overspend` list transactions.
+ * yet). `planned` / `unplanned` list the transactions behind each header.
+ * `planned-overspend` / `unplanned-overspend` list the overspend portion.
  */
 export type MonthBudgetDetailKind =
   | 'upcoming'
   | 'unscheduled'
+  | 'planned'
+  | 'unplanned'
   | 'planned-overspend'
   | 'unplanned-overspend'
 
@@ -33,6 +37,8 @@ export function isMonthBudgetDetailKind(
   return (
     value === 'upcoming' ||
     value === 'unscheduled' ||
+    value === 'planned' ||
+    value === 'unplanned' ||
     value === 'planned-overspend' ||
     value === 'unplanned-overspend'
   )
@@ -45,6 +51,10 @@ export function monthBudgetDetailTitle(kind: MonthBudgetDetailKind): string {
       return 'Planned Upcoming'
     case 'unscheduled':
       return 'Planned Unscheduled'
+    case 'planned':
+      return 'Planned'
+    case 'unplanned':
+      return 'Unplanned'
     case 'planned-overspend':
       return 'Planned Overspend'
     case 'unplanned-overspend':
@@ -58,6 +68,9 @@ export function monthBudgetDetailIcon(kind: MonthBudgetDetailKind): string {
       return '📆'
     case 'unscheduled':
       return '🗓️'
+    case 'planned':
+    case 'unplanned':
+      return '🧾'
     case 'planned-overspend':
     case 'unplanned-overspend':
       return '⚠️'
@@ -72,20 +85,77 @@ export function monthBudgetDetailDescription(
       return 'Due and upcoming estimates that are not submitted yet and still fit on Planned.'
     case 'unscheduled':
       return 'Remaining room on estimates without a due date.'
+    case 'planned':
+      return 'Transactions counted toward Planned. A line that goes over its estimate shows only the part that still fits.'
+    case 'unplanned':
+      return 'Transactions counted toward Unplanned: spend outside estimates, plus the part above each estimate line.'
     case 'planned-overspend':
       return 'Amounts above each Monthly Estimate line. This also reduces Unplanned.'
     case 'unplanned-overspend':
-      return 'Estimate-line excess plus spending that is not on a Monthly Estimate.'
+      return 'The part of Unplanned spend that is past its allowance. Oldest spending uses the allowance first.'
   }
+}
+
+/**
+ * Amount each transaction adds to a Month Budget header (Planned / Unplanned
+ * used). Parts of one transaction can land on both maps when it crosses an
+ * estimate line. Sums match the header used figures.
+ */
+export function monthBudgetHeaderAmountByTxId(input: {
+  bills: RecurringBill[]
+  overridesByBillId: Map<string, RecurringBillMonthOverride>
+  skippedOccurrenceKeys?: Set<string>
+  categoriesById: Map<string, Category>
+  bucketsById: Map<string, EstimateBucketRef>
+  yearMonth: string
+  transactions: TransactionWithCategory[]
+  checkingBucketIds: Set<string>
+  estimateCoverageKeys: Set<string>
+  dueBillIdByTxId?: Map<string, string>
+}): {
+  plannedByTxId: Map<string, number>
+  unplannedByTxId: Map<string, number>
+} {
+  const { plannedByTxId, lineExcessByTxId } =
+    monthBudgetFlexibleTrackDemandByTxId({
+      bills: input.bills,
+      overridesByBillId: input.overridesByBillId,
+      skippedOccurrenceKeys: input.skippedOccurrenceKeys,
+      categoriesById: input.categoriesById,
+      bucketsById: input.bucketsById,
+      yearMonth: input.yearMonth,
+      transactions: input.transactions,
+      checkingBucketIds: input.checkingBucketIds,
+      dueBillIdByTxId: input.dueBillIdByTxId,
+    })
+
+  const unplannedByTxId = new Map(lineExcessByTxId)
+  const txsById = new Map(input.transactions.map((tx) => [tx.id, tx]))
+  for (const id of outsideEstimateTransactionIds({
+    transactions: input.transactions,
+    estimateCoverageKeys: input.estimateCoverageKeys,
+    checkingBucketIds: input.checkingBucketIds,
+    dueBillIdByTxId: input.dueBillIdByTxId,
+    bucketsById: input.bucketsById,
+    categoriesById: input.categoriesById,
+  })) {
+    const tx = txsById.get(id)
+    if (!tx) continue
+    unplannedByTxId.set(id, (unplannedByTxId.get(id) ?? 0) + tx.amount)
+  }
+
+  return { plannedByTxId, unplannedByTxId }
 }
 
 /**
  * Amount each transaction adds to an Overspend detail list.
  * - planned-overspend: only the part above its estimate line.
- * - unplanned-overspend: that excess plus the full amount of spend outside estimates.
+ * - unplanned-overspend: the part of that demand past the Unplanned allowance.
  */
 export function monthBudgetOverspendAmountByTxId(input: {
   kind: 'planned-overspend' | 'unplanned-overspend'
+  /** Required for unplanned-overspend so the list sums to the card amount. */
+  unplannedAllowance?: number
   bills: RecurringBill[]
   overridesByBillId: Map<string, RecurringBillMonthOverride>
   skippedOccurrenceKeys?: Set<string>
@@ -110,7 +180,7 @@ export function monthBudgetOverspendAmountByTxId(input: {
   })
   if (input.kind === 'planned-overspend') return lineExcessByTxId
 
-  const amountById = new Map(lineExcessByTxId)
+  const demandByTxId = new Map(lineExcessByTxId)
   const outside = outsideEstimateTransactionIds({
     transactions: input.transactions,
     estimateCoverageKeys: input.estimateCoverageKeys,
@@ -121,7 +191,11 @@ export function monthBudgetOverspendAmountByTxId(input: {
   })
   for (const tx of input.transactions) {
     if (!outside.has(tx.id)) continue
-    amountById.set(tx.id, (amountById.get(tx.id) ?? 0) + tx.amount)
+    demandByTxId.set(tx.id, (demandByTxId.get(tx.id) ?? 0) + tx.amount)
   }
-  return amountById
+  return borrowAmountsExceedingTrackAllowance({
+    demandByTxId,
+    transactionsById: new Map(input.transactions.map((tx) => [tx.id, tx])),
+    allowance: input.unplannedAllowance ?? 0,
+  })
 }

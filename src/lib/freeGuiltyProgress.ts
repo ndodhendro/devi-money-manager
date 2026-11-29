@@ -20,7 +20,12 @@ import {
   isSinkingFundedExpenseEstimate,
   type BucketBudgetRef,
 } from './freeWants'
-import type { Bucket, Category, TransactionWithCategory } from './types'
+import {
+  CIRCLE_TEXT_CLASS,
+  type Bucket,
+  type Category,
+  type TransactionWithCategory,
+} from './types'
 
 export type CheckingBucketRef = Pick<Bucket, 'id' | 'name' | 'kind'>
 
@@ -163,6 +168,12 @@ export const HISTORY_PLAN_KIND_LABELS = {
 } as const
 
 export type HistoryPlanKind = keyof typeof HISTORY_PLAN_KIND_LABELS
+
+/** Same tones as the Planned / Unplanned labels on a transaction row. */
+export const HISTORY_PLAN_KIND_TEXT_CLASS: Record<HistoryPlanKind, string> = {
+  planned: CIRCLE_TEXT_CLASS.hd_family,
+  unplanned: 'text-amber-600 dark:text-amber-400',
+}
 
 /** Visible History Overspend badge (Buffer / Guilt-Free / sinking fund). */
 export const HISTORY_OVERSPEND_LABEL = 'Overspend'
@@ -485,7 +496,7 @@ export interface BudgetTrackProgress {
   barClass: string
   /**
    * Planned: amount above estimate lines.
-   * Unplanned: that excess plus spend outside estimates.
+   * Unplanned: used past the Unplanned allowance (0 when still inside it).
    */
   overspendAmount: number
 }
@@ -549,7 +560,7 @@ function emptyTrackUpcoming(): {
  * on Planned Needs / Planned Wants. Upcoming includes future dates and
  * today/past dates that are not submitted yet. Skipped and checked dates
  * are excluded. A partial submit leaves Upcoming; the unspent gap stays in
- * left after expected.
+ * Underspend.
  */
 export function computeMonthBudgetUpcoming(input: {
   estimateRows: EstimateProgressRow[]
@@ -602,6 +613,7 @@ export function buildMonthBudgetProgress(input: {
   const unplannedAllowance = Math.max(0, Math.round(input.unplannedAllowance))
   const unplannedUsed = Math.max(0, Math.round(input.unplannedUsed))
   const lineOverspend = Math.max(0, Math.round(input.lineOverspend ?? 0))
+  const unplannedOverAllowance = Math.max(0, unplannedUsed - unplannedAllowance)
   const upcoming = capUpcomingToRoom(
     input.upcoming ?? 0,
     plannedAllowance,
@@ -615,7 +627,7 @@ export function buildMonthBudgetProgress(input: {
 
   return {
     lineOverspend,
-    unplannedOverAllowance: Math.max(0, unplannedUsed - unplannedAllowance),
+    unplannedOverAllowance,
     planned: {
       label: BUDGET_TRACK_LABELS.planned,
       allowance: plannedAllowance,
@@ -636,7 +648,7 @@ export function buildMonthBudgetProgress(input: {
       unscheduled: 0,
       emphasize: true,
       barClass: 'bg-emerald-500',
-      overspendAmount: unplannedUsed,
+      overspendAmount: unplannedOverAllowance,
     },
   }
 }

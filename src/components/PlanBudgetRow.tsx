@@ -1,4 +1,4 @@
-import { formatPctLabel, formatRupiah } from '../lib/format'
+import { AMOUNT_OUT_CLASS, formatPctLabel, formatRupiah } from '../lib/format'
 import type { MoneyPlanBucket } from '../lib/moneyPlan'
 import type { Circle, Owner } from '../lib/types'
 import { isCircle, isOwner } from '../lib/types'
@@ -48,29 +48,6 @@ function RowChevron() {
         strokeLinejoin="round"
       />
     </svg>
-  )
-}
-
-/** Tappable text that opens a Month Budget detail page. */
-function DrillLink({
-  to,
-  className = '',
-  children,
-}: {
-  to: string
-  className?: string
-  children: ReactNode
-}) {
-  const navigate = useNavigate()
-  return (
-    <button
-      type="button"
-      onClick={() => navigate(to)}
-      className={`inline-flex items-center gap-0.5 py-0.5 text-left active:opacity-60 ${className}`.trim()}
-    >
-      {children}
-      <RowChevron />
-    </button>
   )
 }
 
@@ -143,6 +120,7 @@ export function PlanBudgetRow({
   progressKind = 'spend',
   icon,
   surfaceClassName,
+  labelClassName,
   leading,
   trailing,
   badge,
@@ -150,6 +128,9 @@ export function PlanBudgetRow({
   alertHint,
   showToGo = true,
   ceilingStatusPlacement = 'below-bar',
+  hideOverBy = false,
+  hideLeft = false,
+  barUnderHeader = false,
   floorStatusPlacement = 'below-bar',
   detailStack = null,
   upcoming = 0,
@@ -162,6 +143,7 @@ export function PlanBudgetRow({
   detailRows,
   upcomingTo,
   unscheduledTo,
+  headerTo,
 }: {
   bucket: MoneyPlanBucket
   hint?: ReactNode
@@ -180,6 +162,8 @@ export function PlanBudgetRow({
   icon?: string
   /** Override card background (default white / dark neutral-800). */
   surfaceClassName?: string
+  /** Title color. Month Budget uses the Planned / Unplanned history tones. */
+  labelClassName?: string
   /** Optional control before the icon (e.g. collapse chevron). */
   leading?: ReactNode
   /** Optional row action after the amounts (emoji-only). */
@@ -200,6 +184,12 @@ export function PlanBudgetRow({
    * Month Budget uses under-title; Needs vs Wants keeps above-% + separate hint.
    */
   ceilingStatusPlacement?: 'under-title' | 'below-bar'
+  /** Hide “Over by”. The Overspend row shows that amount instead. */
+  hideOverBy?: boolean
+  /** Hide “X left”. The Underspend row shows that amount instead. */
+  hideLeft?: boolean
+  /** Draw the progress bar under the title, above the detail rows. */
+  barUnderHeader?: boolean
   /**
    * Floor “Rp X to go”: under title (right-aligned) or below the bar.
    * Pay Yourself First uses under-title.
@@ -237,12 +227,20 @@ export function PlanBudgetRow({
    * Extra label / amount lines under the title block (Month Budget Buffer
    * and Guilt-Free Fund overspend split). Shown even when the amount is 0.
    */
-  detailRows?: { label: string; amount: number; to?: string }[]
+  detailRows?: {
+    label: string
+    amount: number
+    to?: string
+    className?: string
+  }[]
   /** Makes the Upcoming line open its detail page. */
   upcomingTo?: string
   /** Makes the Unscheduled line open its detail page. */
   unscheduledTo?: string
+  /** Makes the title row open its detail page (Month Budget header). */
+  headerTo?: string
 }) {
+  const navigate = useNavigate()
   const upcomingSafe = Math.max(0, Math.round(upcoming))
   const unscheduledSafe = Math.max(0, Math.round(unscheduled))
   const projectedAdd = upcomingSafe + unscheduledSafe
@@ -309,21 +307,19 @@ export function PlanBudgetRow({
   const ceilingStatusText =
     mode === 'ceiling' && hasDisplayTarget
       ? ceilingOver
-        ? `Over by ${formatRupiah(bucket.actual - bucket.target)}`
-        : `${formatRupiah(Math.max(0, bucket.remaining))} left`
+        ? hideOverBy
+          ? null
+          : `Over by ${formatRupiah(bucket.actual - bucket.target)}`
+        : hideLeft
+          ? null
+          : `${formatRupiah(Math.max(0, bucket.remaining))} left`
       : null
-  const projectedAfterLabel =
-    upcomingSafe > 0 && unscheduledSafe > 0
-      ? 'expected'
-      : upcomingSafe > 0
-        ? 'upcoming'
-        : 'unscheduled'
   const projectedStatusText =
     mode === 'ceiling' &&
     projectedAdd > 0 &&
     bucket.target > 0 &&
     !ceilingOver
-      ? `${formatRupiah(projectedRemaining)} left after ${projectedAfterLabel}`
+      ? `Underspend ${formatRupiah(projectedRemaining)}`
       : null
   const primaryCeilingStatusText = projectedStatusText ?? ceilingStatusText
   const secondaryCeilingStatusText = projectedStatusText
@@ -362,32 +358,60 @@ export function PlanBudgetRow({
     mode === 'ceiling' &&
     ceilingStatusPlacement === 'under-title' &&
     ceilingStatusText != null
-  const upcomingLabel =
-    alwaysShowProjection || upcomingSafe > 0
-      ? `Upcoming ${formatRupiah(upcomingSafe)}`
-      : null
-  const unscheduledLabel =
-    alwaysShowProjection || unscheduledSafe > 0
-      ? `Unscheduled ${formatRupiah(unscheduledSafe)}`
-      : null
+  const projectionTone = 'text-sky-600 dark:text-sky-400'
+  const leftoverTone = 'text-emerald-600 dark:text-emerald-400'
+  function metricRow(
+    label: string,
+    amount: number,
+    to?: string,
+    toneClass = 'text-neutral-400',
+  ) {
+    const rowClass = `flex w-full items-baseline justify-between gap-2 text-[11px] ${toneClass}`
+    const content = (
+      <>
+        <span className="min-w-0 text-left">{label}</span>
+        <span className="flex shrink-0 items-center gap-0.5 text-right tabular-nums whitespace-nowrap">
+          {formatRupiah(amount)}
+          {to ? <RowChevron /> : null}
+        </span>
+      </>
+    )
+    return to ? (
+      <DetailRowLink to={to} className={rowClass}>
+        {content}
+      </DetailRowLink>
+    ) : (
+      <div className={rowClass}>{content}</div>
+    )
+  }
   const upcomingNode: ReactNode =
-    upcomingLabel != null && upcomingTo ? (
-      <DrillLink to={upcomingTo}>{upcomingLabel}</DrillLink>
-    ) : (
-      upcomingLabel
-    )
+    alwaysShowProjection || upcomingSafe > 0
+      ? metricRow('Upcoming', upcomingSafe, upcomingTo, projectionTone)
+      : null
   const unscheduledNode: ReactNode =
-    unscheduledLabel != null && unscheduledTo ? (
-      <DrillLink to={unscheduledTo}>{unscheduledLabel}</DrillLink>
-    ) : (
-      unscheduledLabel
-    )
-  const splitProjectionRows = upcomingLabel != null && unscheduledLabel != null
+    alwaysShowProjection || unscheduledSafe > 0
+      ? metricRow(
+          'Unscheduled',
+          unscheduledSafe,
+          unscheduledTo,
+          projectionTone,
+        )
+      : null
+  const projectedRemainingRow =
+    projectedStatusText != null
+      ? metricRow(
+          'Underspend',
+          projectedRemaining,
+          undefined,
+          leftoverTone,
+        )
+      : null
+  const splitProjectionRows = upcomingNode != null && unscheduledNode != null
   const hintUnderTitle =
     !useDetailStack &&
     showMetrics &&
     !splitProjectionRows &&
-    (hint || upcomingLabel || unscheduledLabel)
+    (hint || upcomingNode || unscheduledNode)
       ? (hint ?? upcomingNode ?? unscheduledNode)
       : null
   const showUnderTitleRow =
@@ -407,6 +431,26 @@ export function PlanBudgetRow({
     mode === 'ceiling' &&
     hasDisplayTarget &&
     ceilingStatusText != null
+  const projectionStatusInSplit =
+    splitProjectionRows && ceilingStatusUnderTitle
+  const detailRowNodes =
+    showMetrics && detailRows && detailRows.length > 0
+      ? detailRows.map((row) => (
+          <div key={row.label}>
+            {metricRow(
+              row.label,
+              row.amount,
+              row.to,
+              row.className ??
+                (row.label === 'Overspend'
+                  ? AMOUNT_OUT_CLASS
+                  : row.label === 'Underspend'
+                    ? leftoverTone
+                    : undefined),
+            )}
+          </div>
+        ))
+      : null
 
   const floorFooterText =
     floorStatusPlacement === 'below-bar' ? floorStatusText : null
@@ -435,6 +479,73 @@ export function PlanBudgetRow({
     ? detailStack.circle
     : 'hd_family'
   const stackIsTransfer = detailStack?.isTransfer ?? false
+  const showProgressBar =
+    showMetrics && (bucket.target > 0 || (showZeroTarget && mode === 'ceiling'))
+  const progressBar = showProgressBar ? (
+    <div className={barUnderHeader ? 'mt-1.5' : 'mt-2'}>
+      {showCeilingBelowBar ? (
+        <div className="mb-0.5 space-y-0.5">
+          <p
+            className={`text-right tabular-nums ${
+              projectedStatusText
+                ? 'text-[11px] text-neutral-400'
+                : `text-xs font-semibold ${ceilingStatusColor}`
+            }`}
+          >
+            {primaryCeilingStatusText}
+          </p>
+          {secondaryCeilingStatusText && !projectedStatusText ? (
+            <p
+              className={`text-right text-[11px] font-semibold tabular-nums ${ceilingStatusColor}`}
+            >
+              {secondaryCeilingStatusText}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      <div className="flex items-center gap-2">
+        <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-neutral-100 dark:bg-neutral-700">
+          {hasProjectedFill ? (
+            <div className="flex h-full w-full">
+              {actualPct > 0 ? (
+                <div
+                  className={`h-full shrink-0 ${fillClass}`}
+                  style={{ width: `${actualPct}%` }}
+                />
+              ) : null}
+              {upcomingPct > 0 ? (
+                <div
+                  className={`h-full shrink-0 ${fillClass} opacity-40`}
+                  style={{ width: `${upcomingPct}%` }}
+                />
+              ) : null}
+              {unscheduledPct > 0 ? (
+                <div
+                  className={`h-full shrink-0 ${fillClass} opacity-25`}
+                  style={{ width: `${unscheduledPct}%` }}
+                />
+              ) : null}
+            </div>
+          ) : (
+            <div
+              className={`h-full rounded-full ${fillClass}`}
+              style={{ width: `${barPct}%` }}
+            />
+          )}
+        </div>
+        <span
+          className={`shrink-0 text-[11px] font-semibold tabular-nums ${pctLabelClass}`}
+          aria-label={
+            mode === 'ceiling'
+              ? ceilingPctLabel
+              : `${formatPctLabel(displayPct)} progress`
+          }
+        >
+          {mode === 'ceiling' ? ceilingPctLabel : formatPctLabel(displayPct)}
+        </span>
+      </div>
+    </div>
+  ) : null
 
   return (
     <div
@@ -510,31 +621,49 @@ export function PlanBudgetRow({
           </div>
         ) : (
           <div className="min-w-0 flex-1">
-            <div className="flex items-start justify-between gap-2">
-              <p className="shrink-0 text-sm font-medium text-neutral-800 dark:text-neutral-100">
-                {bucket.label}
-              </p>
-              {amountNode}
-            </div>
-            {splitProjectionRows && ceilingStatusUnderTitle ? (
+            {headerTo ? (
+              <button
+                type="button"
+                onClick={() => navigate(headerTo)}
+                aria-label={`Expand ${bucket.label}`}
+                className="flex w-full items-center gap-2 text-left active:opacity-70"
+              >
+                <span
+                  className={`shrink-0 text-sm font-medium ${
+                    labelClassName ?? 'text-neutral-800 dark:text-neutral-100'
+                  }`}
+                >
+                  {bucket.label}
+                </span>
+                {amountNode}
+                <RowChevron />
+              </button>
+            ) : (
+              <div className="flex items-start justify-between gap-2">
+                <p
+                  className={`shrink-0 text-sm font-medium ${
+                    labelClassName ?? 'text-neutral-800 dark:text-neutral-100'
+                  }`}
+                >
+                  {bucket.label}
+                </p>
+                {amountNode}
+              </div>
+            )}
+            {barUnderHeader ? progressBar : null}
+            {projectionStatusInSplit ? (
               <div className="mt-0.5 space-y-0.5">
-                <div className="min-w-0 text-[11px] text-neutral-400">
-                  {upcomingNode}
-                </div>
-                <div className="min-w-0 text-[11px] text-neutral-400">
-                  {unscheduledNode}
-                </div>
-                {projectedStatusText ? (
-                  <p className="text-right text-[11px] tabular-nums text-neutral-400">
-                    {projectedStatusText}
-                  </p>
-                ) : ceilingOver || ceilingStatusText ? (
-                  <p
-                    className={`text-right text-[11px] font-semibold tabular-nums ${ceilingStatusColor}`}
-                  >
-                    {ceilingStatusText}
-                  </p>
-                ) : null}
+                {upcomingNode}
+                {unscheduledNode}
+                {detailRowNodes}
+                {projectedRemainingRow ??
+                  (ceilingOver || ceilingStatusText ? (
+                    <p
+                      className={`text-right text-[11px] font-semibold tabular-nums ${ceilingStatusColor}`}
+                    >
+                      {ceilingStatusText}
+                    </p>
+                  ) : null)}
               </div>
             ) : showUnderTitleRow ? (
               <div className="mt-0.5 space-y-0.5">
@@ -591,35 +720,8 @@ export function PlanBudgetRow({
                 ) : null}
               </div>
             ) : null}
-            {showMetrics && detailRows && detailRows.length > 0 ? (
-              <div className="mt-0.5 space-y-0.5">
-                {detailRows.map((row) => {
-                  const content = (
-                    <>
-                      <span className="min-w-0 text-left">{row.label}</span>
-                      <span className="flex shrink-0 items-center gap-0.5 text-right tabular-nums whitespace-nowrap">
-                        {formatRupiah(row.amount)}
-                        {row.to ? <RowChevron /> : null}
-                      </span>
-                    </>
-                  )
-                  const rowClass =
-                    "flex w-full items-baseline justify-between gap-2 text-[11px] text-neutral-400"
-                  return row.to ? (
-                    <DetailRowLink
-                      key={row.label}
-                      to={row.to}
-                      className={rowClass}
-                    >
-                      {content}
-                    </DetailRowLink>
-                  ) : (
-                    <div key={row.label} className={rowClass}>
-                      {content}
-                    </div>
-                  )
-                })}
-              </div>
+            {!projectionStatusInSplit && detailRowNodes ? (
+              <div className="mt-0.5 space-y-0.5">{detailRowNodes}</div>
             ) : null}
             {alertHint ? (
               <p className="mt-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
@@ -630,71 +732,7 @@ export function PlanBudgetRow({
         )}
         {trailing}
       </div>
-      {showMetrics && (bucket.target > 0 || (showZeroTarget && mode === 'ceiling')) ? (
-        <div className="mt-2">
-          {showCeilingBelowBar ? (
-            <div className="mb-0.5 space-y-0.5">
-              <p
-                className={`text-right tabular-nums ${
-                  projectedStatusText
-                    ? 'text-[11px] text-neutral-400'
-                    : `text-xs font-semibold ${ceilingStatusColor}`
-                }`}
-              >
-                {primaryCeilingStatusText}
-              </p>
-              {secondaryCeilingStatusText && !projectedStatusText ? (
-                <p
-                  className={`text-right text-[11px] font-semibold tabular-nums ${ceilingStatusColor}`}
-                >
-                  {secondaryCeilingStatusText}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-          <div className="flex items-center gap-2">
-            <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-neutral-100 dark:bg-neutral-700">
-              {hasProjectedFill ? (
-                <div className="flex h-full w-full">
-                  {actualPct > 0 ? (
-                    <div
-                      className={`h-full shrink-0 ${fillClass}`}
-                      style={{ width: `${actualPct}%` }}
-                    />
-                  ) : null}
-                  {upcomingPct > 0 ? (
-                    <div
-                      className={`h-full shrink-0 ${fillClass} opacity-40`}
-                      style={{ width: `${upcomingPct}%` }}
-                    />
-                  ) : null}
-                  {unscheduledPct > 0 ? (
-                    <div
-                      className={`h-full shrink-0 ${fillClass} opacity-25`}
-                      style={{ width: `${unscheduledPct}%` }}
-                    />
-                  ) : null}
-                </div>
-              ) : (
-                <div
-                  className={`h-full rounded-full ${fillClass}`}
-                  style={{ width: `${barPct}%` }}
-                />
-              )}
-            </div>
-            <span
-              className={`shrink-0 text-[11px] font-semibold tabular-nums ${pctLabelClass}`}
-              aria-label={
-                mode === 'ceiling'
-                  ? ceilingPctLabel
-                  : `${formatPctLabel(displayPct)} progress`
-              }
-            >
-              {mode === 'ceiling' ? ceilingPctLabel : formatPctLabel(displayPct)}
-            </span>
-          </div>
-        </div>
-      ) : null}
+      {barUnderHeader ? null : progressBar}
       {showFloorFooterRow ? (
         <div className="mt-1 flex items-center justify-between gap-2">
           <p className={`min-w-0 text-[11px] ${floorFooterClass}`}>

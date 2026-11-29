@@ -1,16 +1,22 @@
 import { PlanBudgetRow } from './PlanBudgetRow'
 import {
   EMPTY_MONTH_BUDGET_PROGRESS,
+  HISTORY_PLAN_KIND_TEXT_CLASS,
   type BudgetTrackProgress,
+  type HistoryPlanKind,
   type MonthBudgetProgress,
 } from '../lib/freeGuiltyProgress'
 import { makeMoneyPlanBucket } from '../lib/moneyPlan'
 import { monthBudgetDetailPath } from '../lib/monthBudgetDetail'
 
-const INSET_SURFACE = 'ml-3 bg-white shadow-sm dark:bg-neutral-800'
-
-function BudgetTrackRow({ track }: { track: BudgetTrackProgress }) {
-  const showProjection = track.label === 'Planned'
+function BudgetTrackRow({
+  track,
+  kind,
+}: {
+  track: BudgetTrackProgress
+  kind: HistoryPlanKind
+}) {
+  const showProjection = kind === 'planned'
   const detailKind = showProjection ? 'planned-overspend' : 'unplanned-overspend'
   return (
     <PlanBudgetRow
@@ -21,9 +27,12 @@ function BudgetTrackRow({ track }: { track: BudgetTrackProgress }) {
         'ceiling',
       )}
       barClass={track.barClass}
+      labelClassName={HISTORY_PLAN_KIND_TEXT_CLASS[kind]}
       mode="ceiling"
       ceilingStatusPlacement="under-title"
-      surfaceClassName={track.emphasize ? INSET_SURFACE : undefined}
+      hideOverBy={kind === 'unplanned'}
+      hideLeft={kind === 'unplanned'}
+      barUnderHeader
       upcoming={showProjection ? track.upcoming : 0}
       unscheduled={showProjection ? track.unscheduled : 0}
       showZeroTarget
@@ -34,6 +43,14 @@ function BudgetTrackRow({ track }: { track: BudgetTrackProgress }) {
           amount: track.overspendAmount,
           to: monthBudgetDetailPath(detailKind),
         },
+        ...(kind === 'unplanned'
+          ? [
+              {
+                label: 'Underspend',
+                amount: track.remaining,
+              },
+            ]
+          : []),
       ]}
       upcomingTo={
         showProjection ? monthBudgetDetailPath('upcoming') : undefined
@@ -41,6 +58,7 @@ function BudgetTrackRow({ track }: { track: BudgetTrackProgress }) {
       unscheduledTo={
         showProjection ? monthBudgetDetailPath('unscheduled') : undefined
       }
+      headerTo={monthBudgetDetailPath(kind)}
     />
   )
 }
@@ -53,8 +71,8 @@ export function FreeGuiltyRemainingBlock({
 }) {
   return (
     <div className="space-y-2">
-      <BudgetTrackRow track={progress.planned} />
-      <BudgetTrackRow track={progress.unplanned} />
+      <BudgetTrackRow track={progress.planned} kind="planned" />
+      <BudgetTrackRow track={progress.unplanned} kind="unplanned" />
     </div>
   )
 }
