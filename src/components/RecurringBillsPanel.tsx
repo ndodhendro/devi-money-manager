@@ -1074,21 +1074,6 @@ export function RecurringBillsPanel({
     setEndsYearMonth(startsYearMonth)
   }, [startsYearMonth, endsYearMonth, endsParts])
 
-  async function toggleEssential(bill: RecurringBill) {
-    const next = bill.essential === false
-    setBills((rows) =>
-      rows.map((row) =>
-        row.id === bill.id ? { ...row, essential: next } : row,
-      ),
-    )
-    try {
-      await updateRecurringBill(bill.id, { essential: next })
-    } catch (err) {
-      showAppToast(err instanceof Error ? err.message : 'Failed to update')
-      await reloadBills({ silent: true })
-    }
-  }
-
   async function confirmDelete() {
     if (!deleteTarget) return
     setDeleting(true)
@@ -1286,9 +1271,8 @@ export function RecurringBillsPanel({
                               onContentClick={() => openEditForm(bill)}
                               trailing={
                                 isPlannedMonthBill(bill, bucketsById) ? (
-                                  <button
-                                    type="button"
-                                    aria-pressed={bill.essential !== false}
+                                  <span
+                                    role="img"
                                     aria-label={
                                       bill.essential !== false
                                         ? 'Essential'
@@ -1299,15 +1283,14 @@ export function RecurringBillsPanel({
                                         ? 'Essential'
                                         : 'Not Essential'
                                     }
-                                    onClick={() => void toggleEssential(bill)}
-                                    className={`rounded-lg px-1.5 py-1 text-base leading-none hover:bg-neutral-100 dark:hover:bg-neutral-700 ${
+                                    className={`pointer-events-none rounded-lg px-1.5 py-1 text-base leading-none ${
                                       bill.essential === false
                                         ? 'opacity-40'
                                         : ''
                                     }`}
                                   >
                                     {ActionEmoji.essential}
-                                  </button>
+                                  </span>
                                 ) : null
                               }
                             >
