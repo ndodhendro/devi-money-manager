@@ -30,6 +30,7 @@ import { formatNumber, formatRupiah } from '../lib/format'
 import { emergencyFundTarget } from '../lib/moneyPlan'
 import { currentMonthCursor, monthCursorKey } from '../lib/monthCursor'
 import { isBlankSearch, matchesBucketSearch } from '../lib/listSearch'
+import { sinkingEstimateRateGap } from '../lib/sinkingEstimateBalance'
 import {
   fetchRecurringBills,
   isMissingRecurringSchema,
@@ -42,9 +43,11 @@ import {
   type BucketWithBalance,
   type SinkingFundingSource,
 } from '../lib/types'
+import { AmountsDifferLabel } from './AmountsDifferLabel'
 import { CategoryPicker } from './CategoryPicker'
 import { FundedFromBonusLabel } from './FundedFromBonusLabel'
 import { FundedFromBonusTotals } from './FundedFromBonusTotals'
+import { NoExpenseLabel } from './NoExpenseLabel'
 import { NoTransferLabel } from './NoTransferLabel'
 import { SinkingFundingToggle } from './SinkingFundingToggle'
 import { CollapseChevron } from './CollapseChevron'
@@ -153,6 +156,16 @@ export function BucketManagePanel({
     return ids
   }, [bills])
 
+  const expenseCategoryIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const bill of bills) {
+      if (bill.is_active && bill.type === 'expense' && bill.category_id) {
+        ids.add(bill.category_id)
+      }
+    }
+    return ids
+  }, [bills])
+
   const sinkingParentIds = useMemo(() => {
     const ids = new Set<string>()
     for (const b of buckets) {
@@ -160,6 +173,40 @@ export function BucketManagePanel({
     }
     return ids
   }, [buckets])
+
+  /** Leaf Monthly Estimate funds whose yearly transfer rate ≠ expense rate. */
+  const amountsDifferTitles = useMemo(() => {
+    const titles = new Map<string, string>()
+    if (!billsReady) return titles
+    const transfersByBucket = new Map<string, RecurringBill[]>()
+    const expensesByCategory = new Map<string, RecurringBill[]>()
+    for (const bill of bills) {
+      if (!bill.is_active) continue
+      if (bill.type === 'transfer' && bill.to_bucket_id) {
+        const list = transfersByBucket.get(bill.to_bucket_id) ?? []
+        list.push(bill)
+        transfersByBucket.set(bill.to_bucket_id, list)
+      } else if (bill.type === 'expense' && bill.category_id) {
+        const list = expensesByCategory.get(bill.category_id) ?? []
+        list.push(bill)
+        expensesByCategory.set(bill.category_id, list)
+      }
+    }
+    for (const bucket of buckets) {
+      if (bucket.kind !== 'sinking' || bucket.funding_source === 'bonus') continue
+      if (sinkingParentIds.has(bucket.id) || !bucket.category_id) continue
+      const gap = sinkingEstimateRateGap(
+        transfersByBucket.get(bucket.id) ?? [],
+        expensesByCategory.get(bucket.category_id) ?? [],
+      )
+      if (!gap) continue
+      titles.set(
+        bucket.id,
+        `Transfer ${formatRupiah(gap.transferPerYear)} / year, expense ${formatRupiah(gap.expensePerYear)} / year`,
+      )
+    }
+    return titles
+  }, [bills, billsReady, buckets, sinkingParentIds])
 
   function sinkingMissingTransfer(bucket: BucketWithBalance): boolean {
     return (
@@ -169,6 +216,19 @@ export function BucketManagePanel({
       !sinkingParentIds.has(bucket.id) &&
       !transferDestIds.has(bucket.id)
     )
+  }
+
+  function sinkingMissingExpense(bucket: BucketWithBalance): boolean {
+    return (
+      billsReady &&
+      bucket.kind === 'sinking' &&
+      !sinkingParentIds.has(bucket.id) &&
+      (!bucket.category_id || !expenseCategoryIds.has(bucket.category_id))
+    )
+  }
+
+  function sinkingAmountsDifferTitle(bucket: BucketWithBalance): string | null {
+    return amountsDifferTitles.get(bucket.id) ?? null
   }
 
   function sinkingFundedFromBonus(bucket: BucketWithBalance): boolean {
@@ -190,6 +250,8 @@ export function BucketManagePanel({
       .map((node) => {
         const parentMatch = matchesBucketSearch(searchQuery, node.bucket, {
           missingTransfer: sinkingMissingTransfer(node.bucket),
+          missingExpense: sinkingMissingExpense(node.bucket),
+          amountsDiffer: sinkingAmountsDifferTitle(node.bucket) != null,
           fundedFromBonus: sinkingFundedFromBonus(node.bucket),
         })
         const children = node.children.filter(
@@ -198,6 +260,8 @@ export function BucketManagePanel({
             matchesBucketSearch(searchQuery, child, {
               parentName: node.bucket.name,
               missingTransfer: sinkingMissingTransfer(child),
+              missingExpense: sinkingMissingExpense(child),
+              amountsDiffer: sinkingAmountsDifferTitle(child) != null,
               fundedFromBonus: sinkingFundedFromBonus(child),
             }),
         )
@@ -207,6 +271,8 @@ export function BucketManagePanel({
         (node) =>
           matchesBucketSearch(searchQuery, node.bucket, {
             missingTransfer: sinkingMissingTransfer(node.bucket),
+            missingExpense: sinkingMissingExpense(node.bucket),
+            amountsDiffer: sinkingAmountsDifferTitle(node.bucket) != null,
             fundedFromBonus: sinkingFundedFromBonus(node.bucket),
           }) || node.children.length > 0,
       )
@@ -216,7 +282,9 @@ export function BucketManagePanel({
     searchQuery,
     billsReady,
     transferDestIds,
+    expenseCategoryIds,
     sinkingParentIds,
+    amountsDifferTitles,
   ])
 
   const expandableSinkingParentIds = useMemo(
@@ -793,6 +861,8 @@ export function BucketManagePanel({
                                 : false
                             }
                             missingTransfer={sinkingMissingTransfer}
+                            missingExpense={sinkingMissingExpense}
+                            amountsDifferTitle={sinkingAmountsDifferTitle}
                             fundedFromBonus={sinkingFundedFromBonus}
                             emergencyAutoTarget={emergencyAutoTarget}
                             onDelete={(b) => {
@@ -829,6 +899,8 @@ export function BucketManagePanel({
                           onEdit={openEditForm}
                           disableEdit={false}
                           missingTransfer={sinkingMissingTransfer}
+                          missingExpense={sinkingMissingExpense}
+                          amountsDifferTitle={sinkingAmountsDifferTitle}
                           emergencyAutoTarget={emergencyAutoTarget}
                           onDelete={(b) => {
                             setOpenSwipeId(b.id)
@@ -1079,6 +1151,8 @@ function BucketTreeRows({
   onDelete,
   disableEdit = false,
   missingTransfer,
+  missingExpense,
+  amountsDifferTitle,
   fundedFromBonus = () => false,
   emergencyAutoTarget,
 }: {
@@ -1094,6 +1168,8 @@ function BucketTreeRows({
   /** Disable tap-to-edit for parent/bank-mirror buckets. */
   disableEdit?: boolean
   missingTransfer: (bucket: BucketWithBalance) => boolean
+  missingExpense: (bucket: BucketWithBalance) => boolean
+  amountsDifferTitle: (bucket: BucketWithBalance) => string | null
   fundedFromBonus?: (bucket: BucketWithBalance) => boolean
   emergencyAutoTarget: number
 }) {
@@ -1119,6 +1195,8 @@ function BucketTreeRows({
         onEdit={disableEdit ? undefined : onEdit}
         onDelete={onDelete}
         showNoTransfer={missingTransfer(node.bucket)}
+        showNoExpense={missingExpense(node.bucket)}
+        amountsDifferTitle={amountsDifferTitle(node.bucket)}
         showFundedFromBonus={fundedFromBonus(node.bucket)}
       />
       {hasChildren && expanded
@@ -1136,6 +1214,8 @@ function BucketTreeRows({
                 onEdit={onEdit}
                 onDelete={onDelete}
                 showNoTransfer={missingTransfer(child)}
+                showNoExpense={missingExpense(child)}
+                amountsDifferTitle={amountsDifferTitle(child)}
                 showFundedFromBonus={fundedFromBonus(child)}
               />
             </div>
@@ -1160,6 +1240,8 @@ function BucketListRow({
   onEdit,
   onDelete,
   showNoTransfer = false,
+  showNoExpense = false,
+  amountsDifferTitle = null,
   showFundedFromBonus = false,
 }: {
   bucket: BucketWithBalance
@@ -1176,6 +1258,8 @@ function BucketListRow({
   onEdit?: (b: BucketWithBalance) => void
   onDelete: (b: BucketWithBalance) => void
   showNoTransfer?: boolean
+  showNoExpense?: boolean
+  amountsDifferTitle?: string | null
   showFundedFromBonus?: boolean
 }) {
   const isHighlighted = highlightId === bucket.id
@@ -1192,6 +1276,8 @@ function BucketListRow({
       expanded={expanded}
       onToggleExpand={onToggleExpand}
       showNoTransfer={showNoTransfer}
+      showNoExpense={showNoExpense}
+      amountsDifferTitle={amountsDifferTitle}
       showFundedFromBonus={showFundedFromBonus}
     />
   )
@@ -1256,6 +1342,8 @@ function BucketRowContent({
   expanded = false,
   onToggleExpand,
   showNoTransfer = false,
+  showNoExpense = false,
+  amountsDifferTitle = null,
   showFundedFromBonus = false,
 }: {
   bucket: BucketWithBalance
@@ -1265,6 +1353,8 @@ function BucketRowContent({
   expanded?: boolean
   onToggleExpand?: () => void
   showNoTransfer?: boolean
+  showNoExpense?: boolean
+  amountsDifferTitle?: string | null
   showFundedFromBonus?: boolean
 }) {
   return (
@@ -1306,10 +1396,17 @@ function BucketRowContent({
             </p>
           ) : null}
         </div>
-        {showNoTransfer || showFundedFromBonus ? (
+        {showNoTransfer ||
+        showNoExpense ||
+        amountsDifferTitle ||
+        showFundedFromBonus ? (
           <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
             {showFundedFromBonus ? <FundedFromBonusLabel /> : null}
             {showNoTransfer ? <NoTransferLabel /> : null}
+            {showNoExpense ? <NoExpenseLabel /> : null}
+            {amountsDifferTitle ? (
+              <AmountsDifferLabel title={amountsDifferTitle} />
+            ) : null}
           </p>
         ) : null}
       </div>

@@ -8,6 +8,7 @@ import { HistoryTxSwipeRow } from '../../components/HistoryDaySortableList'
 import { MonthPager } from '../../components/MonthPager'
 import { PlanSubPage } from '../../components/PlanSubPage'
 import { RecurringBillRowContent } from '../../components/RecurringBillRowContent'
+import { SearchField } from '../../components/SearchField'
 import { useBuckets } from '../../hooks/useBuckets'
 import { useFreeGuiltyProgress } from '../../hooks/useFreeGuiltyProgress'
 import { useHistoryTxMeta } from '../../hooks/useHistoryTxMeta'
@@ -31,6 +32,12 @@ import {
   formatRupiah,
   todayIso,
 } from '../../lib/format'
+import { estimatePlanTag } from '../../lib/freeWants'
+import {
+  isBlankSearch,
+  matchesRecurringBillSearch,
+  matchesTransactionSearch,
+} from '../../lib/listSearch'
 import { monthCursorKey } from '../../lib/monthCursor'
 import {
   isMonthBudgetDetailKind,
@@ -44,6 +51,7 @@ import {
   type MonthBudgetDetailKind,
 } from '../../lib/monthBudgetDetail'
 import { getRecurringBillDisplayParts } from '../../lib/recurringBillDisplay'
+import { formatRecurringMeta } from '../../lib/recurringBillsApi'
 import { deleteTransaction } from '../../lib/transactionsApi'
 import type { TransactionWithCategory } from '../../lib/types'
 
@@ -121,6 +129,7 @@ function MonthBudgetDetailContent({
     isOverEstimateKind || kind === 'unplanned-overspend'
   const isUsedKind = kind === 'planned' || kind === 'unplanned'
   const isTxKind = isOverspendKind || isUsedKind
+  const [searchQuery, setSearchQuery] = useState('')
   const [openSwipeId, setOpenSwipeId] = useState<string | null>(null)
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -186,6 +195,33 @@ function MonthBudgetDetailContent({
     sinkingBorrowByTxId,
   ])
 
+  const searchActive = !isBlankSearch(searchQuery)
+
+  const visibleTxRows = useMemo(() => {
+    if (!searchActive) return txRows
+    return txRows.filter(({ tx, amount }) =>
+      matchesTransactionSearch(searchQuery, tx, {
+        planKind:
+          kind === 'planned' || kind === 'unplanned'
+            ? kind
+            : planKindByTxId.get(tx.id),
+        overspend:
+          kind === 'unplanned-overspend' || kind === 'sinking-overspend',
+        sinkingFund: Boolean(
+          tx.category_id && sinkingCategoryIds.has(tx.category_id),
+        ),
+        shownAmount: amount,
+      }),
+    )
+  }, [
+    searchActive,
+    searchQuery,
+    txRows,
+    kind,
+    planKindByTxId,
+    sinkingCategoryIds,
+  ])
+
   // Estimates: projections that fill Upcoming / Unscheduled.
   const sinking = useMemo(() => {
     if (!isSinkingKind) return { total: 0, funds: [] }
@@ -196,6 +232,41 @@ function MonthBudgetDetailContent({
       yearMonth,
     })
   }, [isSinkingKind, buckets, movements, transactions, yearMonth])
+
+  const visibleSinking = useMemo(() => {
+    if (!isSinkingKind || !searchActive) return sinking
+    const funds = sinking.funds
+      .map((fund) => {
+        const rows = fund.rows.filter(({ tx, amount }) =>
+          matchesTransactionSearch(searchQuery, tx, {
+            planKind: planKindByTxId.get(tx.id),
+            overspend: true,
+            sinkingFund: Boolean(
+              tx.category_id && sinkingCategoryIds.has(tx.category_id),
+            ),
+            shownAmount: amount,
+            extraText: [fund.name],
+          }),
+        )
+        return {
+          ...fund,
+          rows,
+          amount: rows.reduce((sum, row) => sum + row.amount, 0),
+        }
+      })
+      .filter((fund) => fund.rows.length > 0)
+    return {
+      total: funds.reduce((sum, fund) => sum + fund.amount, 0),
+      funds,
+    }
+  }, [
+    isSinkingKind,
+    searchActive,
+    sinking,
+    searchQuery,
+    planKindByTxId,
+    sinkingCategoryIds,
+  ])
 
   const projectionItems = useMemo<MonthBudgetProjectionItem[]>(() => {
     if (isTxKind || isSinkingKind || !progress) return []
@@ -245,9 +316,51 @@ function MonthBudgetDetailContent({
     dueBillIdByTxId,
   ])
 
+  const visibleProjectionItems = useMemo(() => {
+    if (isTxKind || isSinkingKind || !searchActive) return projectionItems
+    return projectionItems.filter((item) => {
+      const { bill, occurredOn, amount } = item
+      const display = getRecurringBillDisplayParts(
+        bill,
+        categoriesById,
+        bucketsById,
+      )
+      const linkedToSinkingFund = display.isTransfer
+        ? Boolean(
+            bill.to_bucket_id &&
+              bucketsById.get(bill.to_bucket_id)?.kind === 'sinking',
+          )
+        : Boolean(
+            display.childName &&
+              bill.category_id &&
+              sinkingCategoryIds.has(bill.category_id),
+          )
+      return matchesRecurringBillSearch(searchQuery, bill, display, {
+        amount,
+        planTag: estimatePlanTag(bill, categoriesById, bucketsById),
+        meta:
+          occurredOn != null
+            ? formatRecurringMeta(bill, cursor, { occurredOn })
+            : null,
+        occurredOn,
+        sinkingFund: linkedToSinkingFund,
+      })
+    })
+  }, [
+    isTxKind,
+    isSinkingKind,
+    searchActive,
+    projectionItems,
+    searchQuery,
+    categoriesById,
+    bucketsById,
+    sinkingCategoryIds,
+    cursor,
+  ])
+
   const txGroups = useMemo(() => {
-    const byDate = new Map<string, typeof txRows>()
-    for (const row of txRows) {
+    const byDate = new Map<string, typeof visibleTxRows>()
+    for (const row of visibleTxRows) {
       const list = byDate.get(row.tx.occurred_on) ?? []
       list.push(row)
       byDate.set(row.tx.occurred_on, list)
@@ -256,27 +369,27 @@ function MonthBudgetDetailContent({
       list.sort((a, b) => compareHistoryDayDisplay(a.tx, b.tx))
     }
     return [...byDate.entries()].sort(([a], [b]) => (a < b ? 1 : -1))
-  }, [txRows])
+  }, [visibleTxRows])
 
   const projectionGroups = useMemo(() => {
     const byDate = new Map<string, MonthBudgetProjectionItem[]>()
-    for (const item of projectionItems) {
+    for (const item of visibleProjectionItems) {
       const key = item.occurredOn ?? NO_DATE_KEY
       const list = byDate.get(key) ?? []
       list.push(item)
       byDate.set(key, list)
     }
     return [...byDate.entries()].sort(([a], [b]) => (a < b ? -1 : 1))
-  }, [projectionItems])
+  }, [visibleProjectionItems])
 
   const dayKeys = useMemo(
     () =>
       isSinkingKind
-        ? sinking.funds.map((fund) => `${persistPrefix}:${fund.bucketId}`)
+        ? visibleSinking.funds.map((fund) => `${persistPrefix}:${fund.bucketId}`)
         : (isTxKind ? txGroups : projectionGroups).map(
             ([date]) => `${persistPrefix}:${date}`,
           ),
-    [isSinkingKind, sinking.funds, isTxKind, txGroups, projectionGroups, persistPrefix],
+    [isSinkingKind, visibleSinking.funds, isTxKind, txGroups, projectionGroups, persistPrefix],
   )
 
   // Keep the frame chevron aligned with persisted day open state.
@@ -288,15 +401,15 @@ function MonthBudgetDetailContent({
   }, [dayKeys, collapseTick, force.version])
 
   const total = isSinkingKind
-    ? sinking.total
+    ? visibleSinking.total
     : isTxKind
-      ? txRows.reduce((sum, row) => sum + row.amount, 0)
-      : projectionItems.reduce((sum, item) => sum + item.amount, 0)
+      ? visibleTxRows.reduce((sum, row) => sum + row.amount, 0)
+      : visibleProjectionItems.reduce((sum, item) => sum + item.amount, 0)
   const itemCount = isSinkingKind
-    ? sinking.funds.reduce((sum, fund) => sum + fund.rows.length, 0)
+    ? visibleSinking.funds.reduce((sum, fund) => sum + fund.rows.length, 0)
     : isTxKind
-      ? txRows.length
-      : projectionItems.length
+      ? visibleTxRows.length
+      : visibleProjectionItems.length
   const loading = isSinkingKind
     ? txLoading || bucketsLoading
     : txLoading || progressLoading || !progress
@@ -321,7 +434,7 @@ function MonthBudgetDetailContent({
     setForce((prev) => ({ expanded, version: prev.version + 1 }))
   }
 
-  function renderTxRows(rows: typeof txRows) {
+  function renderTxRows(rows: typeof visibleTxRows) {
     return rows.map(({ tx, amount }) => (
       <HistoryTxSwipeRow
         key={tx.id}
@@ -456,18 +569,35 @@ function MonthBudgetDetailContent({
               expanded={force.expanded}
               onToggle={toggleAll}
             >
+              <SearchField
+                value={searchQuery}
+                onChange={setSearchQuery}
+                placeholder={
+                  isTxKind || isSinkingKind
+                    ? 'Search transactions…'
+                    : 'Search estimates…'
+                }
+                aria-label={
+                  isTxKind || isSinkingKind
+                    ? 'Search transactions'
+                    : 'Search estimates'
+                }
+                className="mb-3 min-w-0"
+              />
               {!hasContent ? (
                 <p className="rounded-xl bg-white p-3 text-center text-sm text-neutral-500 shadow-sm dark:bg-neutral-800 dark:text-neutral-400">
-                  {isSinkingKind
-                    ? 'No sinking fund overspend this month.'
-                    : isTxKind
-                      ? 'No transactions this month.'
-                      : 'Nothing to show this month.'}
+                  {searchActive
+                    ? 'No matches.'
+                    : isSinkingKind
+                      ? 'No sinking fund overspend this month.'
+                      : isTxKind
+                        ? 'No transactions this month.'
+                        : 'Nothing to show this month.'}
                 </p>
               ) : (
                 <div className="space-y-5">
                   {isSinkingKind
-                    ? sinking.funds.map((fund) => (
+                    ? visibleSinking.funds.map((fund) => (
                         <CollapsibleDayGroup
                           key={fund.bucketId}
                           title={`${fund.icon} ${fund.name}`}

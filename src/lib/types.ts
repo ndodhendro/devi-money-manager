@@ -73,6 +73,14 @@ export const SINKING_FUND_LABEL_CLASS =
 export const NO_TRANSFER_LABEL = 'No Transfer in Monthly Estimate'
 export const NO_TRANSFER_LABEL_CLASS = 'text-amber-600 dark:text-amber-400'
 
+/** Sinking fund with no active expense on its category in Monthly Estimates. */
+export const NO_EXPENSE_LABEL = 'No Expense in Monthly Estimate'
+export const NO_EXPENSE_LABEL_CLASS = 'text-amber-600 dark:text-amber-400'
+
+/** Sinking fund whose transfer rate and expense rate differ. */
+export const AMOUNTS_DIFFER_LABEL = "Amounts Don't Match"
+export const AMOUNTS_DIFFER_LABEL_CLASS = 'text-amber-600 dark:text-amber-400'
+
 /** How a sinking fund is meant to be filled. */
 export type SinkingFundingSource = 'monthly_estimate' | 'bonus'
 

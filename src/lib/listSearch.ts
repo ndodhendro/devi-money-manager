@@ -7,8 +7,10 @@ import { formatNumber, formatRupiah, noteOrDefault } from './format'
 import {
   BUCKET_KIND_LABELS,
   CIRCLE_LABELS,
+  AMOUNTS_DIFFER_LABEL,
   FUNDED_FROM_BONUS_LABEL,
   MISSED_TRANSFER_LABEL,
+  NO_EXPENSE_LABEL,
   NO_TRANSFER_LABEL,
   OWNER_LABELS,
   SINKING_FUNDING_SOURCE_LABELS,
@@ -105,6 +107,8 @@ export function matchesBucketSearch(
   extras?: {
     parentName?: string | null
     missingTransfer?: boolean
+    missingExpense?: boolean
+    amountsDiffer?: boolean
     fundedFromBonus?: boolean
     missedTransfer?: boolean
     paceStatus?: SinkingPaceStatus
@@ -120,6 +124,8 @@ export function matchesBucketSearch(
     bucket.kind,
     kindLabel,
     extras?.missingTransfer ? NO_TRANSFER_LABEL : undefined,
+    extras?.missingExpense ? NO_EXPENSE_LABEL : undefined,
+    extras?.amountsDiffer ? AMOUNTS_DIFFER_LABEL : undefined,
     extras?.fundedFromBonus ? FUNDED_FROM_BONUS_LABEL : undefined,
     extras?.fundedFromBonus
       ? SINKING_FUNDING_SOURCE_LABELS.bonus
@@ -176,6 +182,10 @@ export function matchesTransactionSearch(
     planKind?: HistoryPlanKind
     overspend?: boolean
     sinkingFund?: boolean
+    /** Amount drawn on the row when it is not the full transaction. */
+    shownAmount?: number
+    /** Other visible text, such as a group title. */
+    extraText?: Array<string | number | null | undefined | false>
   },
 ): boolean {
   if (isBlankSearch(query)) return true
@@ -210,6 +220,10 @@ export function matchesTransactionSearch(
     circle,
     tx.occurred_on,
     ...amountSearchParts(tx.amount),
+    ...(extras?.shownAmount != null
+      ? amountSearchParts(extras.shownAmount)
+      : []),
+    ...(extras?.extraText ?? []),
     ...sinkingFundSearchParts(isSinkingFundTransaction(tx, extras)),
   ]
     .flatMap((p) => {
