@@ -7,6 +7,7 @@ import {
 } from '../../components/FourWayAllocationFields'
 import { PlanSubPage } from '../../components/PlanSubPage'
 import { useBuckets } from '../../hooks/useBuckets'
+import { useEfOwed } from '../../hooks/useEfOwed'
 import { useFreeGuiltyProgress } from '../../hooks/useFreeGuiltyProgress'
 import { useMonthCursor } from '../../hooks/useMonthCursor'
 import { useTransactions } from '../../hooks/useTransactions'
@@ -17,6 +18,11 @@ import {
   defaultCloseAllocation,
   ZERO_CLOSE_ALLOC,
 } from '../../lib/closeMonthDefaults'
+import {
+  emergencyJarBalance,
+  previewEmergencyFundInflow,
+  type EmergencyFundInflowPreview,
+} from '../../lib/efOwed'
 import { formatRupiah, formatYearMonthLabel } from '../../lib/format'
 import {
   currentMonthCursor,
@@ -37,6 +43,69 @@ import {
   monthHasPostedTransactions,
 } from '../../lib/transactionsApi'
 import type { MonthClose, MonthCloseAllocation } from '../../lib/types'
+
+function EmergencyFundClosePreview({
+  preview,
+  inset = false,
+}: {
+  preview: EmergencyFundInflowPreview
+  inset?: boolean
+}) {
+  return (
+    <section
+      className={
+        inset
+          ? 'mt-3 rounded-xl bg-neutral-50 p-3 dark:bg-neutral-800'
+          : 'rounded-xl bg-white p-4 shadow-sm dark:bg-neutral-800'
+      }
+    >
+      <h2 className="text-sm font-semibold text-neutral-800 dark:text-neutral-100">
+        Emergency Fund
+      </h2>
+      <dl className="mt-2 space-y-1.5 text-sm text-neutral-800 dark:text-neutral-100">
+        <PreviewRow
+          label="In Jar"
+          before={preview.jarBefore}
+          after={preview.jarAfter}
+        />
+        <div className="flex justify-between gap-2">
+          <dt className="text-neutral-500 dark:text-neutral-400">Debt Repaid</dt>
+          <dd className="tabular-nums">{formatRupiah(preview.debtRepaid)}</dd>
+        </div>
+        <PreviewRow
+          label="Available"
+          before={preview.availableBefore}
+          after={preview.availableAfter}
+        />
+      </dl>
+      {preview.debtRepaid > 0 ? (
+        <p className="mt-2 text-[11px] text-neutral-400">
+          Debt paid from this leftover stays out of the jar. Available rises by the full leftover.
+        </p>
+      ) : null}
+    </section>
+  )
+}
+
+function PreviewRow({
+  label,
+  before,
+  after,
+}: {
+  label: string
+  before: number
+  after: number
+}) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <dt className="text-neutral-500 dark:text-neutral-400">{label}</dt>
+      <dd className="text-right tabular-nums leading-snug">
+        <span className="block">{formatRupiah(before)}</span>
+        <span className="block text-neutral-400">→ {formatRupiah(after)}</span>
+      </dd>
+    </div>
+  )
+}
 
 function storedCloseSplit(close: MonthClose): {
   emergency: number
@@ -84,6 +153,13 @@ export function PlanCloseMonth() {
     error: budgetError,
   } = useFreeGuiltyProgress(closeYm, transactions)
   const { emergency, investment, reload: reloadBuckets } = useBuckets()
+  const {
+    loans: efLoans,
+    repayments: efRepayments,
+    closeDebtCover,
+    loading: efOwedLoading,
+    error: efOwedError,
+  } = useEfOwed()
 
   const [closedRow, setClosedRow] = useState<MonthClose | null>(null)
   const [loadedFor, setLoadedFor] = useState<string | null>(null)
@@ -233,6 +309,26 @@ export function PlanCloseMonth() {
     }
   }
 
+  const efPreview = useMemo(() => {
+    if (!emergency || efOwedLoading || efOwedError) return null
+    return previewEmergencyFundInflow({
+      balance: emergencyJarBalance(emergency.balance, closeDebtCover),
+      loans: efLoans,
+      repayments: efRepayments,
+      amount: alloc.ef,
+      occurredOn: range.end,
+    })
+  }, [
+    emergency,
+    efOwedLoading,
+    efOwedError,
+    closeDebtCover,
+    efLoans,
+    efRepayments,
+    alloc.ef,
+    range.end,
+  ])
+
   const closeReady = loadedFor === closeYm
   const pageLoading = loading || budgetLoading || !closeReady
   const pageError = error || budgetError
@@ -354,6 +450,16 @@ export function PlanCloseMonth() {
                   onModeChange={setMode}
                 />
 
+                {efPreview ? <EmergencyFundClosePreview preview={efPreview} /> : null}
+                {efOwedLoading ? (
+                  <p className="text-center text-sm text-neutral-400">
+                    Loading Emergency Fund…
+                  </p>
+                ) : null}
+                {efOwedError ? (
+                  <p className="text-center text-sm text-red-500">{efOwedError}</p>
+                ) : null}
+
                 <button
                   type="button"
                   disabled={!canClose || saving}
@@ -397,7 +503,11 @@ export function PlanCloseMonth() {
           setConfirmOpen(false)
         }}
         onConfirm={() => void runClose()}
-      />
+      >
+        {efPreview ? (
+          <EmergencyFundClosePreview preview={efPreview} inset />
+        ) : null}
+      </ConfirmDialog>
       <ConfirmDialog
         open={reopenOpen}
         title="Reopen Month?"

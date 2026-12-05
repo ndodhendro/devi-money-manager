@@ -10,6 +10,7 @@ import {
   computeMonthBudgetSpend,
   computeMonthBudgetUpcoming,
   estimateExpenseCoverageKeys,
+  splitUnplannedOverspendBySource,
   type MonthBudgetProgress,
 } from '../lib/freeGuiltyProgress'
 import { todayIso } from '../lib/format'
@@ -71,6 +72,7 @@ export function useFreeGuiltyProgress(
   const {
     buckets,
     byId: bucketsById,
+    sinkingBorrowByTxId,
     loading: bucketsLoading,
     error: bucketsError,
   } = useBuckets({ includeInactive: true })
@@ -172,6 +174,13 @@ export function useFreeGuiltyProgress(
         ),
       bucketsById,
     )
+    let sinkingShortfall = 0
+    for (const tx of transactions) {
+      sinkingShortfall += Math.max(
+        0,
+        Math.round(sinkingBorrowByTxId.get(tx.id) ?? 0),
+      )
+    }
     const spend = computeMonthBudgetSpend({
       estimateRows,
       transactions,
@@ -180,6 +189,7 @@ export function useFreeGuiltyProgress(
       dueBillIdByTxId,
       bucketsById,
       categoriesById,
+      sinkingShortfall,
     })
     const upcoming = computeMonthBudgetUpcoming({
       estimateRows,
@@ -192,6 +202,20 @@ export function useFreeGuiltyProgress(
       yearMonth,
       today: todayIso(),
     })
+    const unplannedOverspendSplit = splitUnplannedOverspendBySource({
+      bills,
+      overridesByBillId: overrideByBillId,
+      skippedOccurrenceKeys,
+      categoriesById,
+      bucketsById,
+      yearMonth,
+      transactions,
+      checkingBucketIds: checkingBucketIdSet(buckets),
+      estimateCoverageKeys,
+      unplannedAllowance: allocation.unplanned,
+      dueBillIdByTxId,
+      sinkingBorrowByTxId,
+    })
     return buildMonthBudgetProgress({
       plannedAllowance: allocation.planned,
       plannedUsed: spend.plannedUsed,
@@ -200,6 +224,7 @@ export function useFreeGuiltyProgress(
       lineOverspend: spend.lineOverspend,
       upcoming: upcoming.upcoming,
       unscheduled: upcoming.unscheduled,
+      unplannedOverspendSplit,
     })
   }, [
     allocation,
@@ -211,6 +236,7 @@ export function useFreeGuiltyProgress(
     categoriesById,
     bucketsById,
     buckets,
+    sinkingBorrowByTxId,
     transactions,
     dueBillIdByTxId,
     yearMonth,

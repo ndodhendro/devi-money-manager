@@ -114,6 +114,7 @@ export function QuickAdd({ isActive = true }: QuickAddProps) {
   const { transactions: monthTransactions } = useTransactions(monthTxRange)
   const {
     allocation,
+    progress,
     bills,
     overrideByBillId,
     skippedOccurrenceKeys,
@@ -165,6 +166,7 @@ export function QuickAdd({ isActive = true }: QuickAddProps) {
   const {
     buckets,
     movements,
+    sinkingBorrowByTxId,
     loading: loadingBuckets,
     reload: reloadBuckets,
   } = useBuckets()
@@ -661,6 +663,8 @@ export function QuickAdd({ isActive = true }: QuickAddProps) {
           isEditing && id
             ? monthTransactions.find((tx) => tx.id === id)
             : null
+        const oldSinkingBorrow =
+          isEditing && id ? (sinkingBorrowByTxId.get(id) ?? 0) : 0
         const sinkingEval = evaluateSinkingFundEfLoan({
           draft,
           buckets,
@@ -668,6 +672,12 @@ export function QuickAdd({ isActive = true }: QuickAddProps) {
           editId: isEditing ? id : null,
           editSortOrder: editingTx?.sort_order,
           editCreatedAt: editingTx?.created_at,
+          unplannedAllowance: allocation?.unplanned,
+          unplannedUsedBefore: Math.max(
+            0,
+            (progress?.unplanned.used ?? 0) - oldSinkingBorrow,
+          ),
+          monthClosed: policy.monthClosed,
         })
         if (sinkingEval.borrowAmount > 0 && sinkingEval.source) {
           setEfConfirm({

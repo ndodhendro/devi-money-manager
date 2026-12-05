@@ -39,6 +39,8 @@ import {
   monthBudgetDetailTitle,
   monthBudgetHeaderAmountByTxId,
   monthBudgetOverspendAmountByTxId,
+  OVER_ESTIMATE_TONE_CLASS,
+  sinkingOverspendForMonth,
   type MonthBudgetDetailKind,
 } from '../../lib/monthBudgetDetail'
 import { getRecurringBillDisplayParts } from '../../lib/recurringBillDisplay'
@@ -85,7 +87,13 @@ function MonthBudgetDetailContent({
     categoriesById,
     loading: progressLoading,
   } = useFreeGuiltyProgress(yearMonth, transactions)
-  const { buckets, byId: bucketsById, movements } = useBuckets({
+  const {
+    buckets,
+    byId: bucketsById,
+    movements,
+    sinkingBorrowByTxId,
+    loading: bucketsLoading,
+  } = useBuckets({
     includeInactive: true,
   })
   const sinkingCategoryIds = useMemo(
@@ -107,8 +115,10 @@ function MonthBudgetDetailContent({
       allocation,
     })
 
+  const isOverEstimateKind = kind === 'planned-overspend'
+  const isSinkingKind = kind === 'sinking-overspend'
   const isOverspendKind =
-    kind === 'planned-overspend' || kind === 'unplanned-overspend'
+    isOverEstimateKind || kind === 'unplanned-overspend'
   const isUsedKind = kind === 'planned' || kind === 'unplanned'
   const isTxKind = isOverspendKind || isUsedKind
   const [openSwipeId, setOpenSwipeId] = useState<string | null>(null)
@@ -135,6 +145,7 @@ function MonthBudgetDetailContent({
           checkingBucketIds: checkingIds,
           estimateCoverageKeys,
           dueBillIdByTxId,
+          sinkingBorrowByTxId,
         })[kind === 'planned' ? 'plannedByTxId' : 'unplannedByTxId']
       : monthBudgetOverspendAmountByTxId({
           kind: kind === 'planned-overspend' ? 'planned-overspend' : 'unplanned-overspend',
@@ -149,6 +160,7 @@ function MonthBudgetDetailContent({
           checkingBucketIds: checkingIds,
           estimateCoverageKeys,
           dueBillIdByTxId,
+          sinkingBorrowByTxId,
         })
     const rows: Array<{ tx: TransactionWithCategory; amount: number }> = []
     for (const tx of transactions) {
@@ -171,11 +183,22 @@ function MonthBudgetDetailContent({
     checkingIds,
     estimateCoverageKeys,
     dueBillIdByTxId,
+    sinkingBorrowByTxId,
   ])
 
   // Estimates: projections that fill Upcoming / Unscheduled.
+  const sinking = useMemo(() => {
+    if (!isSinkingKind) return { total: 0, funds: [] }
+    return sinkingOverspendForMonth({
+      buckets,
+      movements,
+      transactions,
+      yearMonth,
+    })
+  }, [isSinkingKind, buckets, movements, transactions, yearMonth])
+
   const projectionItems = useMemo<MonthBudgetProjectionItem[]>(() => {
-    if (isTxKind || !progress) return []
+    if (isTxKind || isSinkingKind || !progress) return []
     const estimateRows = buildMonthBudgetEstimateRows({
       bills,
       overridesByBillId: overrideByBillId,
@@ -207,6 +230,7 @@ function MonthBudgetDetailContent({
     })
   }, [
     isTxKind,
+    isSinkingKind,
     progress,
     kind,
     bills,
@@ -247,10 +271,12 @@ function MonthBudgetDetailContent({
 
   const dayKeys = useMemo(
     () =>
-      (isTxKind ? txGroups : projectionGroups).map(
-        ([date]) => `${persistPrefix}:${date}`,
-      ),
-    [isTxKind, txGroups, projectionGroups, persistPrefix],
+      isSinkingKind
+        ? sinking.funds.map((fund) => `${persistPrefix}:${fund.bucketId}`)
+        : (isTxKind ? txGroups : projectionGroups).map(
+            ([date]) => `${persistPrefix}:${date}`,
+          ),
+    [isSinkingKind, sinking.funds, isTxKind, txGroups, projectionGroups, persistPrefix],
   )
 
   // Keep the frame chevron aligned with persisted day open state.
@@ -261,11 +287,19 @@ function MonthBudgetDetailContent({
     })
   }, [dayKeys, collapseTick, force.version])
 
-  const total = isTxKind
-    ? txRows.reduce((sum, row) => sum + row.amount, 0)
-    : projectionItems.reduce((sum, item) => sum + item.amount, 0)
-  const itemCount = isTxKind ? txRows.length : projectionItems.length
-  const loading = txLoading || progressLoading || !progress
+  const total = isSinkingKind
+    ? sinking.total
+    : isTxKind
+      ? txRows.reduce((sum, row) => sum + row.amount, 0)
+      : projectionItems.reduce((sum, item) => sum + item.amount, 0)
+  const itemCount = isSinkingKind
+    ? sinking.funds.reduce((sum, fund) => sum + fund.rows.length, 0)
+    : isTxKind
+      ? txRows.length
+      : projectionItems.length
+  const loading = isSinkingKind
+    ? txLoading || bucketsLoading
+    : txLoading || progressLoading || !progress
 
   async function confirmDelete() {
     if (!pendingDeleteId) return
@@ -312,8 +346,13 @@ function MonthBudgetDetailContent({
               ? kind
               : planKindByTxId.get(tx.id)
           }
-          showOverspendLabel={isOverspendKind}
+          showOverspendLabel={
+            kind === 'unplanned-overspend' || kind === 'sinking-overspend'
+          }
           amountOverride={amount}
+          amountClassName={
+            isOverEstimateKind ? OVER_ESTIMATE_TONE_CLASS : undefined
+          }
         />
       </HistoryTxSwipeRow>
     ))
@@ -382,11 +421,13 @@ function MonthBudgetDetailContent({
               </p>
               <p
                 className={`truncate text-[11px] font-semibold leading-tight ${
-                  isOverspendKind
-                    ? AMOUNT_OUT_CLASS
-                    : isUsedKind
-                      ? 'text-neutral-800 dark:text-white'
-                      : amountToneClass(true)
+                  isOverEstimateKind
+                    ? OVER_ESTIMATE_TONE_CLASS
+                    : isSinkingKind || isOverspendKind
+                      ? AMOUNT_OUT_CLASS
+                      : isUsedKind
+                        ? 'text-neutral-800 dark:text-white'
+                        : amountToneClass(true)
                 }`}
               >
                 {formatRupiah(total)}
@@ -405,19 +446,51 @@ function MonthBudgetDetailContent({
         {!loading && !error && (
           <div className="mt-4">
             <GroupedListFrame
-              label={isTxKind ? 'Transactions' : 'Estimates'}
+              label={
+                isSinkingKind
+                  ? 'Sinking Funds'
+                  : isTxKind
+                    ? 'Transactions'
+                    : 'Estimates'
+              }
               expanded={force.expanded}
               onToggle={toggleAll}
             >
               {!hasContent ? (
                 <p className="rounded-xl bg-white p-3 text-center text-sm text-neutral-500 shadow-sm dark:bg-neutral-800 dark:text-neutral-400">
-                  {isTxKind
-                    ? 'No transactions this month.'
-                    : 'Nothing to show this month.'}
+                  {isSinkingKind
+                    ? 'No sinking fund overspend this month.'
+                    : isTxKind
+                      ? 'No transactions this month.'
+                      : 'Nothing to show this month.'}
                 </p>
               ) : (
                 <div className="space-y-5">
-                  {isTxKind
+                  {isSinkingKind
+                    ? sinking.funds.map((fund) => (
+                        <CollapsibleDayGroup
+                          key={fund.bucketId}
+                          title={`${fund.icon} ${fund.name}`}
+                          persistKey={`${persistPrefix}:${fund.bucketId}`}
+                          forceOpen={
+                            force.version > 0 ? force.expanded : undefined
+                          }
+                          forceVersion={force.version}
+                          onOpenChange={() => setCollapseTick((n) => n + 1)}
+                          trailing={
+                            <p
+                              className={`text-xs font-medium ${AMOUNT_OUT_CLASS}`}
+                            >
+                              -{formatRupiah(fund.amount)}
+                            </p>
+                          }
+                        >
+                          <div className="space-y-2">
+                            {renderTxRows(fund.rows)}
+                          </div>
+                        </CollapsibleDayGroup>
+                      ))
+                    : isTxKind
                     ? txGroups.map(([date, rows]) => {
                         const dayTotal = rows.reduce(
                           (sum, { tx, amount }) =>

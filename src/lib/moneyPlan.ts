@@ -315,11 +315,12 @@ export function sumSavingsActuals(
   return { emergency, investment }
 }
 
+/** Jar goal: essential monthly estimates × months of cover. */
 export function emergencyFundTarget(
-  plannedNeeds: number,
+  essentialPlanned: number,
   multiplier: number,
 ): number {
-  return Math.max(0, plannedNeeds) * Math.max(0, multiplier)
+  return Math.max(0, essentialPlanned) * Math.max(0, multiplier)
 }
 
 export function monthlyInflowsByBucket(

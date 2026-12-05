@@ -8,6 +8,7 @@ import { PlanBudgetRow } from '../../components/PlanBudgetRow'
 import { PlanSubPage } from '../../components/PlanSubPage'
 import { SearchField } from '../../components/SearchField'
 import { useBuckets } from '../../hooks/useBuckets'
+import { useEfOwed } from '../../hooks/useEfOwed'
 import { useCategories } from '../../hooks/useCategories'
 import { useMonthCursor } from '../../hooks/useMonthCursor'
 import { usePyfSettings } from '../../hooks/usePyfSettings'
@@ -23,6 +24,7 @@ import {
   computeBudgetUsedBySource,
   upcomingEstimateProgressAmountByBillId,
 } from '../../lib/estimateProgress'
+import { emergencyJarBalance } from '../../lib/efOwed'
 import { formatPctLabel, formatRupiah, noteOrDefault, todayIso } from '../../lib/format'
 import { plannedCeiling } from '../../lib/freeWants'
 import { checkingBucketIdSet } from '../../lib/freeGuiltyProgress'
@@ -162,6 +164,7 @@ export function PlanMonthlyProgress() {
     loading: bucketsLoading,
     error: bucketsError,
   } = useBuckets({ includeInactive: true })
+  const { closeDebtCover, error: efOwedError } = useEfOwed()
   const {
     byId: categoriesById,
     loading: categoriesLoading,
@@ -889,7 +892,20 @@ export function PlanMonthlyProgress() {
                     >
                       <div className="space-y-2">
                         {items.map((node) => {
-                          const b = node.bucket
+                          const isSystemEmergency =
+                            kind === 'emergency' &&
+                            emergency != null &&
+                            node.bucket.id === emergency.id &&
+                            efOwedError == null
+                          const b = isSystemEmergency
+                            ? {
+                                ...node.bucket,
+                                balance: emergencyJarBalance(
+                                  node.bucket.balance,
+                                  closeDebtCover,
+                                ),
+                              }
+                            : node.bucket
                           const isPyfSystem =
                             (kind === 'emergency' &&
                               b.id === emergency?.id) ||

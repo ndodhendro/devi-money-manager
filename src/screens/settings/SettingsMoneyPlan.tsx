@@ -14,7 +14,7 @@ import {
 } from '../../lib/collapseState'
 import { FormattedAmountInput } from '../../components/FormattedAmountInput'
 import { formatPct, formatRupiah, isAllowedPctInput } from '../../lib/format'
-import { plannedCeiling } from '../../lib/freeWants'
+import { essentialPlannedCeiling, plannedCeiling } from '../../lib/freeWants'
 import {
   currentMonthCursor,
   monthCursorKey,
@@ -270,6 +270,16 @@ export function SettingsMoneyPlan() {
       }),
     [bills, categoriesById, bucketsById, viewYm],
   )
+  const essentialPlanned = useMemo(
+    () =>
+      essentialPlannedCeiling({
+        bills,
+        categoriesById,
+        bucketsById,
+        yearMonth: viewYm,
+      }),
+    [bills, categoriesById, bucketsById, viewYm],
+  )
 
   useEffect(() => {
     if (!settings) return
@@ -453,7 +463,7 @@ export function SettingsMoneyPlan() {
                   />
                   <label className="block">
                     <span className="text-xs text-neutral-500">
-                      Emergency Fund Target (× Planned)
+                      Emergency Fund Target (× Essential)
                     </span>
                     <input
                       type="number"
@@ -479,13 +489,12 @@ export function SettingsMoneyPlan() {
                       className={DISABLED_FIELD_CLASS}
                     >
                       {formatRupiah(
-                        Math.max(0, planned) *
+                        Math.max(0, essentialPlanned) *
                           Math.max(0, Number(efMultiplier) || 0),
                       )}
                     </div>
                     <span className="mt-1 block text-[11px] text-neutral-400">
-                      Auto-set as the Emergency Fund bucket target (Planned
-                      × multiplier).
+                      {`Essential this month ${formatRupiah(essentialPlanned)} × ${Number(efMultiplier) || 0}. Estimates you mark not Essential stay in the month plan and stay out of this goal.`}
                     </span>
                   </div>
                 </div>

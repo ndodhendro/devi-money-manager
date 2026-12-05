@@ -24,7 +24,7 @@ import {
   getCollapseOpen,
   setCollapseOpen,
 } from '../lib/collapseState'
-import { plannedCeiling } from '../lib/freeWants'
+import { essentialPlannedCeiling } from '../lib/freeWants'
 import { FormattedAmountInput } from './FormattedAmountInput'
 import { formatNumber, formatRupiah } from '../lib/format'
 import { emergencyFundTarget } from '../lib/moneyPlan'
@@ -288,9 +288,9 @@ export function BucketManagePanel({
   }, [])
 
   const viewYm = monthCursorKey(currentMonthCursor())
-  const plannedNeeds = useMemo(
+  const essentialPlanned = useMemo(
     () =>
-      plannedCeiling({
+      essentialPlannedCeiling({
         bills,
         categoriesById,
         bucketsById,
@@ -300,8 +300,8 @@ export function BucketManagePanel({
   )
   const efMultiplier = pyfSettings?.emergency_fund_target_multiplier ?? 3
   const emergencyAutoTarget = useMemo(
-    () => emergencyFundTarget(plannedNeeds, efMultiplier),
-    [plannedNeeds, efMultiplier],
+    () => emergencyFundTarget(essentialPlanned, efMultiplier),
+    [essentialPlanned, efMultiplier],
   )
 
   const editingBucket =
@@ -935,8 +935,8 @@ export function BucketManagePanel({
                   className="w-full rounded-lg bg-neutral-100 px-3 py-2 text-sm text-neutral-500 opacity-80 dark:bg-neutral-700 dark:text-neutral-400"
                 />
                 <span className="mt-1 block text-[11px] text-neutral-400">
-                  Auto-calculated from planned needs × emergency fund target
-                  in Money Plan ({efMultiplier}×).
+                  Auto-calculated from essential estimates × emergency fund
+                  target in Money Plan ({efMultiplier}×).
                 </span>
               </label>
             ) : !hideTargetField ? (

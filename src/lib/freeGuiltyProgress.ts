@@ -1,4 +1,5 @@
 import {
+  compareTransactionsChrono,
   idsExceedingTrackAllowance,
   monthBudgetFlexibleTrackDemandByTxId,
   sumCappedEstimateActual,
@@ -329,8 +330,8 @@ export const sumFreeGuiltySpent = sumGuiltFreeSpent
 /**
  * History "Overspend" badge (Buffer / Guilt-Free): txs that chronologically
  * push Buffer (Needs flexible demand) or Guilt-Free (Wants flexible demand)
- * past their payday plafond. Flexible demand = estimate-line overage + unplanned.
- * Sinking-fund overspend is unioned separately in History.
+ * past their payday plafond. Flexible demand = estimate-line overage + unplanned
+ * + sinking-fund shortfall. The shortfall uses the allowance before it is Overspend.
  */
 export function monthBudgetTrackDemandByTxId(input: {
   bills: RecurringBill[]
@@ -343,6 +344,8 @@ export function monthBudgetTrackDemandByTxId(input: {
   checkingBucketIds: Set<string>
   estimateCoverageKeys: Set<string>
   dueBillIdByTxId?: Map<string, string>
+  /** Part of a sinking expense the fund could not pay. Charged to Unplanned. */
+  sinkingBorrowByTxId?: Map<string, number>
 }): {
   unplannedByTxId: Map<string, number>
 } {
@@ -376,7 +379,125 @@ export function monthBudgetTrackDemandByTxId(input: {
     unplannedByTxId.set(id, (unplannedByTxId.get(id) ?? 0) + tx.amount)
   }
 
+  addSinkingShortfallDemand(
+    unplannedByTxId,
+    input.transactions,
+    input.sinkingBorrowByTxId,
+  )
+
   return { unplannedByTxId }
+}
+
+/**
+ * Part of Unplanned demand past the allowance, split by source.
+ * Sums to `max(0, demand − allowance)`.
+ */
+export function splitUnplannedOverspendBySource(input: {
+  bills: RecurringBill[]
+  overridesByBillId: Map<string, RecurringBillMonthOverride>
+  skippedOccurrenceKeys?: Set<string>
+  categoriesById: Map<string, Category>
+  bucketsById: Map<string, EstimateBucketRef>
+  yearMonth: string
+  transactions: TransactionWithCategory[]
+  checkingBucketIds: Set<string>
+  estimateCoverageKeys: Set<string>
+  unplannedAllowance: number
+  dueBillIdByTxId?: Map<string, string>
+  sinkingBorrowByTxId?: Map<string, number>
+}): UnplannedOverspendSplit {
+  const { lineExcessByTxId } = monthBudgetFlexibleTrackDemandByTxId({
+    bills: input.bills,
+    overridesByBillId: input.overridesByBillId,
+    skippedOccurrenceKeys: input.skippedOccurrenceKeys,
+    categoriesById: input.categoriesById,
+    bucketsById: input.bucketsById,
+    yearMonth: input.yearMonth,
+    transactions: input.transactions,
+    checkingBucketIds: input.checkingBucketIds,
+    dueBillIdByTxId: input.dueBillIdByTxId,
+  })
+  const outsideIds = outsideEstimateTransactionIds({
+    transactions: input.transactions,
+    estimateCoverageKeys: input.estimateCoverageKeys,
+    checkingBucketIds: input.checkingBucketIds,
+    dueBillIdByTxId: input.dueBillIdByTxId,
+    bucketsById: input.bucketsById,
+    categoriesById: input.categoriesById,
+  })
+  const txsById = new Map(input.transactions.map((tx) => [tx.id, tx]))
+  const ids = new Set<string>([
+    ...lineExcessByTxId.keys(),
+    ...outsideIds,
+    ...(input.sinkingBorrowByTxId?.keys() ?? []),
+  ])
+  const entries: Array<{
+    tx: TransactionWithCategory
+    planned: number
+    unplanned: number
+    sinking: number
+  }> = []
+  for (const id of ids) {
+    const tx = txsById.get(id)
+    if (!tx) continue
+    const planned = Math.max(0, Math.round(lineExcessByTxId.get(id) ?? 0))
+    const unplanned = outsideIds.has(id)
+      ? Math.max(0, Math.round(tx.amount))
+      : 0
+    const sinking = Math.max(
+      0,
+      Math.round(input.sinkingBorrowByTxId?.get(id) ?? 0),
+    )
+    if (planned + unplanned + sinking <= 0) continue
+    entries.push({ tx, planned, unplanned, sinking })
+  }
+  entries.sort((a, b) => compareTransactionsChrono(a.tx, b.tx))
+
+  let remaining = Math.max(0, Math.round(input.unplannedAllowance))
+  const split: UnplannedOverspendSplit = {
+    planned: 0,
+    unplanned: 0,
+    sinking: 0,
+  }
+  for (const entry of entries) {
+    const parts: Array<keyof UnplannedOverspendSplit> = [
+      'planned',
+      'unplanned',
+      'sinking',
+    ]
+    for (const key of parts) {
+      const part = entry[key]
+      if (part <= 0) continue
+      if (remaining <= 0) {
+        split[key] += part
+        continue
+      }
+      if (part > remaining) {
+        split[key] += part - remaining
+        remaining = 0
+        continue
+      }
+      remaining -= part
+    }
+  }
+  return split
+}
+
+/**
+ * Sinking-fund cash shortfall uses Unplanned before Emergency Fund.
+ * Only the part of this demand past the Unplanned allowance becomes a loan.
+ */
+export function addSinkingShortfallDemand(
+  demandByTxId: Map<string, number>,
+  transactions: Array<{ id: string }>,
+  sinkingBorrowByTxId?: Map<string, number>,
+): void {
+  if (!sinkingBorrowByTxId) return
+  for (const tx of transactions) {
+    const add = Math.max(0, Math.round(sinkingBorrowByTxId.get(tx.id) ?? 0))
+    if (add <= 0) continue
+    demandByTxId.set(tx.id, (demandByTxId.get(tx.id) ?? 0) + add)
+  }
 }
 
 export function monthBudgetCeilingOverspendTransactionIds(input: {
@@ -391,8 +512,11 @@ export function monthBudgetCeilingOverspendTransactionIds(input: {
   estimateCoverageKeys: Set<string>
   unplannedAllowance: number
   dueBillIdByTxId?: Map<string, string>
+  sinkingBorrowByTxId?: Map<string, number>
 }): Set<string> {
-  const { unplannedByTxId } = monthBudgetTrackDemandByTxId(input)
+  const { unplannedByTxId } = monthBudgetTrackDemandByTxId({
+    ...input,
+  })
   const txsById = new Map(
     input.transactions.map((tx) => [tx.id, tx] as const),
   )
@@ -508,6 +632,28 @@ export interface MonthBudgetProgress {
   lineOverspend: number
   /** Unplanned used beyond its allowance (Emergency Fund loan). */
   unplannedOverAllowance: number
+  /**
+   * That loan split by source. The three parts sum to
+   * `unplannedOverAllowance`. Oldest spending uses the allowance first;
+   * within one transaction the allowance covers line excess, then spend
+   * outside estimates, then the sinking-fund shortfall.
+   */
+  unplannedOverspendSplit: UnplannedOverspendSplit
+}
+
+export interface UnplannedOverspendSplit {
+  /** Line excess that did not fit in the Unplanned allowance. */
+  planned: number
+  /** Spend outside estimates that did not fit. */
+  unplanned: number
+  /** Sinking-fund shortfall that did not fit. */
+  sinking: number
+}
+
+export const EMPTY_UNPLANNED_OVERSPEND_SPLIT: UnplannedOverspendSplit = {
+  planned: 0,
+  unplanned: 0,
+  sinking: 0,
 }
 
 export type MonthBudgetSpend = {
@@ -517,7 +663,7 @@ export type MonthBudgetSpend = {
   lineOverspend: number
   /** Spend with no non-recurring estimate coverage. */
   outsideEstimate: number
-  /** Line excess + outside estimate. */
+  /** Line excess + outside estimate + sinking-fund shortfall. */
   unplannedUsed: number
 }
 
@@ -536,15 +682,18 @@ export function computeMonthBudgetSpend(input: {
   dueBillIdByTxId?: Map<string, string>
   bucketsById?: Map<string, BucketBudgetRef>
   categoriesById?: Map<string, Category>
+  /** Sinking-fund shortfall already limited to this month's transactions. */
+  sinkingShortfall?: number
 }): MonthBudgetSpend {
   const plannedUsed = sumCappedEstimateActual(input.estimateRows)
   const lineOverspend = sumEstimateOverspend(input.estimateRows)
   const outsideEstimate = sumOutsideEstimateSpent(input)
+  const sinkingShortfall = Math.max(0, Math.round(input.sinkingShortfall ?? 0))
   return {
     plannedUsed,
     lineOverspend,
     outsideEstimate,
-    unplannedUsed: lineOverspend + outsideEstimate,
+    unplannedUsed: lineOverspend + outsideEstimate + sinkingShortfall,
   }
 }
 
@@ -595,7 +744,8 @@ function capUpcomingToRoom(upcoming: number, allowance: number, used: number): n
  * Planned then Unplanned.
  *
  * Planned used = per-line min(actual, planned).
- * Unplanned used = line excess + spend outside non-recurring estimates.
+ * Unplanned used = line excess + spend outside non-recurring estimates
+ * + sinking-fund shortfall. The shortfall uses Unplanned before Emergency Fund.
  * Used beyond the Unplanned plafond needs an Emergency Fund loan.
  * Upcoming is tentative and only fills remaining Planned room.
  */
@@ -607,6 +757,7 @@ export function buildMonthBudgetProgress(input: {
   lineOverspend?: number
   upcoming?: number
   unscheduled?: number
+  unplannedOverspendSplit?: UnplannedOverspendSplit
 }): MonthBudgetProgress {
   const plannedAllowance = Math.max(0, Math.round(input.plannedAllowance))
   const plannedUsed = Math.max(0, Math.round(input.plannedUsed))
@@ -628,6 +779,8 @@ export function buildMonthBudgetProgress(input: {
   return {
     lineOverspend,
     unplannedOverAllowance,
+    unplannedOverspendSplit:
+      input.unplannedOverspendSplit ?? EMPTY_UNPLANNED_OVERSPEND_SPLIT,
     planned: {
       label: BUDGET_TRACK_LABELS.planned,
       allowance: plannedAllowance,

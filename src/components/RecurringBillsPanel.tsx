@@ -55,6 +55,7 @@ import {
 } from '../lib/recurringBillsApi'
 import {
   estimatePlanTag,
+  isPlannedMonthBill,
   sumEstimateTotalsByType,
 } from '../lib/freeWants'
 import { resolveExpenseFromBucketId, sinkingLinkedCategoryIds } from '../lib/bucketsApi'
@@ -190,6 +191,7 @@ export function RecurringBillsPanel({
   const [endsYearMonth, setEndsYearMonth] = useState('')
   const [variableAmount, setVariableAmount] = useState(false)
   const [isRecurring, setIsRecurring] = useState(true)
+  const [essential, setEssential] = useState(true)
   const yearOptions = useMemo(() => {
     const base = buildYearOptions()
     const minYear = base[0] ?? new Date().getFullYear() - YEAR_DROPDOWN_LOOKBACK
@@ -630,6 +632,7 @@ export function RecurringBillsPanel({
     setEndsYearMonth('')
     setVariableAmount(false)
     setIsRecurring(true)
+    setEssential(true)
     setEditingId(null)
     hydratedEditIdRef.current = null
     editBaselineRef.current = null
@@ -656,6 +659,7 @@ export function RecurringBillsPanel({
     setEndsYearMonth(bill.ends_year_month ?? '')
     setVariableAmount(bill.variable_amount === true)
     setIsRecurring(bill.is_recurring !== false)
+    setEssential(bill.essential !== false)
     setOpenSwipeId(null)
     closePickers()
     editBaselineRef.current = {
@@ -700,6 +704,21 @@ export function RecurringBillsPanel({
     if (type === 'transfer') return TRANSFER_TYPE_ICON
     const cat = categoryId ? byId.get(categoryId) : null
     return cat?.icon ?? '??'
+  }
+
+  function formCountsTowardPlanned(): boolean {
+    return isPlannedMonthBill(
+      {
+        is_active: true,
+        type,
+        is_recurring: isRecurring,
+        interval_unit: intervalUnit,
+        interval_months: intervalMonths,
+        category_id: type === 'transfer' ? null : categoryId,
+        to_bucket_id: type === 'transfer' ? (toBucket ?? null) : null,
+      },
+      bucketsById,
+    )
   }
 
   function buildIntervalFields() {
@@ -801,6 +820,7 @@ export function RecurringBillsPanel({
 
     const resolvedCircle = type === 'income' ? 'hd_family' : circle!
     const intervalFields = buildIntervalFields()
+    const essentialFlag = formCountsTowardPlanned() ? essential : true
 
     setSaving(true)
     try {
@@ -816,6 +836,7 @@ export function RecurringBillsPanel({
               circle: resolvedCircle,
               owner,
               icon: resolveIcon(),
+              essential: essentialFlag,
               ...intervalFields,
             }
           : {
@@ -828,6 +849,7 @@ export function RecurringBillsPanel({
               circle: resolvedCircle,
               owner,
               icon: resolveIcon(),
+              essential: essentialFlag,
               ...intervalFields,
             },
       )
@@ -910,6 +932,7 @@ export function RecurringBillsPanel({
       circle: resolvedCircle,
       owner,
       icon: resolveIcon(),
+      essential: formCountsTowardPlanned() ? essential : true,
       ...intervalFields,
     }
     const baseline = editBaselineRef.current
@@ -1051,6 +1074,21 @@ export function RecurringBillsPanel({
     setEndsYearMonth(startsYearMonth)
   }, [startsYearMonth, endsYearMonth, endsParts])
 
+  async function toggleEssential(bill: RecurringBill) {
+    const next = bill.essential === false
+    setBills((rows) =>
+      rows.map((row) =>
+        row.id === bill.id ? { ...row, essential: next } : row,
+      ),
+    )
+    try {
+      await updateRecurringBill(bill.id, { essential: next })
+    } catch (err) {
+      showAppToast(err instanceof Error ? err.message : 'Failed to update')
+      await reloadBills({ silent: true })
+    }
+  }
+
   async function confirmDelete() {
     if (!deleteTarget) return
     setDeleting(true)
@@ -1119,6 +1157,7 @@ export function RecurringBillsPanel({
             starts_on: startsOn,
             variable_amount: false,
             is_recurring: true,
+            essential: true,
             icon: '',
             sort_order: 0,
             is_active: true,
@@ -1245,6 +1284,32 @@ export function RecurringBillsPanel({
                               }
                               highlighted={isHighlighted}
                               onContentClick={() => openEditForm(bill)}
+                              trailing={
+                                isPlannedMonthBill(bill, bucketsById) ? (
+                                  <button
+                                    type="button"
+                                    aria-pressed={bill.essential !== false}
+                                    aria-label={
+                                      bill.essential !== false
+                                        ? 'Essential'
+                                        : 'Not Essential'
+                                    }
+                                    title={
+                                      bill.essential !== false
+                                        ? 'Essential'
+                                        : 'Not Essential'
+                                    }
+                                    onClick={() => void toggleEssential(bill)}
+                                    className={`rounded-lg px-1.5 py-1 text-base leading-none hover:bg-neutral-100 dark:hover:bg-neutral-700 ${
+                                      bill.essential === false
+                                        ? 'opacity-40'
+                                        : ''
+                                    }`}
+                                  >
+                                    {ActionEmoji.essential}
+                                  </button>
+                                ) : null
+                              }
                             >
                               <RecurringBillRowContent
                                 bill={bill}
@@ -1361,6 +1426,26 @@ export function RecurringBillsPanel({
             </span>
           </span>
         </label>
+
+        {formCountsTowardPlanned() ? (
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-white px-4 py-3 shadow-sm dark:bg-neutral-800">
+            <input
+              type="checkbox"
+              checked={essential}
+              onChange={(e) => setEssential(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300 text-emerald-600 accent-emerald-500"
+            />
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-neutral-700 dark:text-neutral-200">
+                Essential
+              </span>
+              <span className="mt-0.5 block text-xs text-neutral-400">
+                Counts toward the Emergency Fund Goal. Turn off for spending
+                you would cut if income stopped.
+              </span>
+            </span>
+          </label>
+        ) : null}
 
         {isRecurring && !isFormAutoAmount ? (
           <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-white px-4 py-3 shadow-sm dark:bg-neutral-800">

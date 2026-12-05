@@ -8,7 +8,7 @@ import {
   type HistoryPlanKind,
 } from '../lib/freeGuiltyProgress'
 import { isPlannedCashNeedsOrWantsExpense } from '../lib/freeWants'
-import { sinkingFundOverspendTransactionIds } from '../lib/budgetSaveGate'
+import { walkBucketLedger } from '../lib/bucketsApi'
 import type { PaydayAllocation } from '../lib/paydayAllocation'
 import type {
   RecurringBill,
@@ -81,6 +81,11 @@ export function useHistoryTxMeta(input: {
     [bills, categoriesById, bucketsById],
   )
 
+  const sinkingBorrowByTxId = useMemo(
+    () => walkBucketLedger(buckets, movements).sinkingBorrowByTxId,
+    [buckets, movements],
+  )
+
   const overspendTxIds = useMemo(() => {
     const ids = new Set<string>()
     if (allocation) {
@@ -96,17 +101,10 @@ export function useHistoryTxMeta(input: {
         estimateCoverageKeys,
         unplannedAllowance: allocation.unplanned,
         dueBillIdByTxId,
+        sinkingBorrowByTxId,
       })) {
         ids.add(id)
       }
-    }
-    for (const id of sinkingFundOverspendTransactionIds({
-      buckets,
-      movements,
-      transactions,
-      yearMonth,
-    })) {
-      ids.add(id)
     }
     return ids
   }, [
@@ -116,8 +114,7 @@ export function useHistoryTxMeta(input: {
     skippedOccurrenceKeys,
     categoriesById,
     bucketsById,
-    buckets,
-    movements,
+    sinkingBorrowByTxId,
     yearMonth,
     transactions,
     checkingIds,

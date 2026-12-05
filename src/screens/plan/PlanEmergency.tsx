@@ -19,12 +19,13 @@ import {
   getCollapseOpen,
   setCollapseOpen,
 } from '../../lib/collapseState'
-import { plannedCeiling } from '../../lib/freeWants'
+import { essentialPlannedCeiling } from '../../lib/freeWants'
 import {
   emergencyFundTarget,
   makeMoneyPlanBucket,
   type MoneyPlanBucket,
 } from '../../lib/moneyPlan'
+import { emergencyJarBalance } from '../../lib/efOwed'
 import { formatRupiah } from '../../lib/format'
 import { isBlankSearch, matchesBucketSearch } from '../../lib/listSearch'
 import { currentMonthCursor, monthCursorKey } from '../../lib/monthCursor'
@@ -66,19 +67,44 @@ function overallRowForBucket(
   efTarget: number,
   efMultiplier: number,
   efOwedTotal: number,
+  efOwedKnown: boolean,
+  closeDebtCover: number,
 ): {
   bucket: MoneyPlanBucket
   hint: ReactNode
+  headlineAmount?: ReactNode
 } {
   const isSystemEmergency = emergencyId != null && b.id === emergencyId
-  if (isSystemEmergency && efTarget > 0) {
-    const available = Math.max(0, Math.round(b.balance) - Math.max(0, efOwedTotal))
+  if (isSystemEmergency && efTarget > 0 && !efOwedKnown) {
     return {
       bucket: makeMoneyPlanBucket(b.name, efTarget, b.balance, 'floor'),
       hint: (
+        <span className="block">{`${efMultiplier}× Essential`}</span>
+      ),
+    }
+  }
+  if (isSystemEmergency && efOwedKnown) {
+    const owed = Math.max(0, Math.round(efOwedTotal))
+    const jar = emergencyJarBalance(b.balance, closeDebtCover)
+    const available = Math.max(0, jar - owed)
+    return {
+      bucket: makeMoneyPlanBucket(b.name, efTarget, available, 'floor'),
+      headlineAmount: (
+        <PlanBudgetAmount
+          prefix="Available"
+          actual={available}
+          target={efTarget > 0 ? efTarget : null}
+        />
+      ),
+      hint: (
         <span className="block space-y-0.5">
-          <span className="block">{`${efMultiplier}× planned needs`}</span>
-          <span className="block">Available {formatRupiah(available)}</span>
+          {efTarget > 0 ? (
+            <span className="block">{`${efMultiplier}× Essential`}</span>
+          ) : null}
+          <span className="block">In Jar {formatRupiah(jar)}</span>
+          {owed > 0 ? (
+            <span className="block">Owed {formatRupiah(owed)}</span>
+          ) : null}
         </span>
       ),
     }
@@ -185,7 +211,12 @@ export function PlanEmergency() {
     error: bucketsError,
     reload: reloadBuckets,
   } = useBuckets()
-  const { owed: efOwed } = useEfOwed()
+  const {
+    owed: efOwed,
+    closeDebtCover,
+    loading: efOwedLoading,
+    error: efOwedError,
+  } = useEfOwed()
   const {
     byId: categoriesById,
     loading: categoriesLoading,
@@ -224,9 +255,9 @@ export function PlanEmergency() {
     }
   }, [])
 
-  const plannedNeeds = useMemo(
+  const essentialPlanned = useMemo(
     () =>
-      plannedCeiling({
+      essentialPlannedCeiling({
         bills,
         categoriesById,
         bucketsById,
@@ -238,10 +269,10 @@ export function PlanEmergency() {
   const efTarget = useMemo(() => {
     if (!settings) return 0
     return emergencyFundTarget(
-      plannedNeeds,
+      essentialPlanned,
       settings.emergency_fund_target_multiplier,
     )
-  }, [settings, plannedNeeds])
+  }, [settings, essentialPlanned])
 
   const efMultiplier = settings?.emergency_fund_target_multiplier ?? 3
   const groupedBuckets = useMemo(
@@ -410,11 +441,28 @@ export function PlanEmergency() {
     })
   }, [buckets])
 
+  const efOwedKnown = !efOwedLoading && efOwedError == null
+  const emergencyAvailable =
+    emergency == null
+      ? 0
+      : Math.max(
+          0,
+          emergencyJarBalance(emergency.balance, efOwedKnown ? closeDebtCover : 0) -
+            Math.max(0, efOwed.total),
+        )
+
   const pageLoading =
-    planLoading || bucketsLoading || billsLoading || categoriesLoading
+    planLoading ||
+    bucketsLoading ||
+    billsLoading ||
+    categoriesLoading ||
+    efOwedLoading
 
   const systemEmergencyFunded =
-    emergency != null && efTarget > 0 && emergency.balance >= efTarget
+    emergency != null &&
+    efOwedKnown &&
+    efTarget > 0 &&
+    emergencyAvailable >= efTarget
 
   function allocateTrailing(b: BucketWithBalance) {
     if (b.kind !== 'sinking' || b.balance <= 0) return null
@@ -550,6 +598,9 @@ export function PlanEmergency() {
       {bucketsError && (
         <p className="mt-2 text-center text-sm text-red-500">{bucketsError}</p>
       )}
+      {efOwedError && (
+        <p className="mt-2 text-center text-sm text-red-500">{efOwedError}</p>
+      )}
 
       {!pageLoading && buckets.length === 0 && (
         <p className="mt-4 rounded-xl bg-white p-3 text-sm text-neutral-500 shadow-sm dark:bg-neutral-800 dark:text-neutral-400">
@@ -562,9 +613,9 @@ export function PlanEmergency() {
         emergency &&
         efTarget <= 0 && (
           <p className="mt-4 rounded-xl bg-white p-3 text-sm text-neutral-500 shadow-sm dark:bg-neutral-800 dark:text-neutral-400">
-            Add needs expenses in Settings → Monthly Estimates and set the
-            emergency multiplier in Settings → Money Plan for the overall
-            target.
+            Mark estimates as Essential in Settings → Monthly Estimates and
+            set the emergency multiplier in Settings → Money Plan for the
+            overall target.
           </p>
         )}
 
@@ -640,12 +691,14 @@ export function PlanEmergency() {
                     </p>
                     <div className="space-y-2">
                       {items.map((node) => {
-                        const { bucket, hint } = overallRowForBucket(
+                        const { bucket, hint, headlineAmount } = overallRowForBucket(
                           node.bucket,
                           emergency?.id ?? null,
                           efTarget,
                           efMultiplier,
                           efOwed.total,
+                          efOwedKnown,
+                          closeDebtCover,
                         )
                         const isSystemEmergency =
                           emergency != null &&
@@ -656,6 +709,7 @@ export function PlanEmergency() {
                               icon={node.bucket.icon}
                               bucket={bucket}
                               hint={hint}
+                              headlineAmount={headlineAmount}
                               barClass={KIND_BAR[kind]}
                               mode="floor"
                             />

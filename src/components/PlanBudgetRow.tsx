@@ -2,9 +2,10 @@ import { AMOUNT_OUT_CLASS, formatPctLabel, formatRupiah } from '../lib/format'
 import type { MoneyPlanBucket } from '../lib/moneyPlan'
 import type { Circle, Owner } from '../lib/types'
 import { isCircle, isOwner } from '../lib/types'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { CircleBadge } from './CircleBadge'
+import { CollapseChevron } from './CollapseChevron'
 import { OwnerBadge } from './OwnerBadge'
 
 /** Spend ceiling: green at/under 100%, red when over. */
@@ -232,6 +233,11 @@ export function PlanBudgetRow({
     amount: number
     to?: string
     className?: string
+    /** Shown under this row. The row toggles them in place and does not navigate. */
+    children?: {
+      label: string
+      amount: number
+    }[]
   }[]
   /** Makes the Upcoming line open its detail page. */
   upcomingTo?: string
@@ -241,6 +247,9 @@ export function PlanBudgetRow({
   headerTo?: string
 }) {
   const navigate = useNavigate()
+  const [openDetailLabels, setOpenDetailLabels] = useState<Set<string>>(
+    () => new Set(),
+  )
   const upcomingSafe = Math.max(0, Math.round(upcoming))
   const unscheduledSafe = Math.max(0, Math.round(unscheduled))
   const projectedAdd = upcomingSafe + unscheduledSafe
@@ -435,21 +444,62 @@ export function PlanBudgetRow({
     splitProjectionRows && ceilingStatusUnderTitle
   const detailRowNodes =
     showMetrics && detailRows && detailRows.length > 0
-      ? detailRows.map((row) => (
-          <div key={row.label}>
-            {metricRow(
-              row.label,
-              row.amount,
-              row.to,
-              row.className ??
-                (row.label === 'Overspend'
-                  ? AMOUNT_OUT_CLASS
-                  : row.label === 'Underspend'
-                    ? leftoverTone
-                    : undefined),
-            )}
-          </div>
-        ))
+      ? detailRows.map((row) => {
+          const tone =
+            row.className ??
+            (row.label === 'Overspend'
+              ? AMOUNT_OUT_CLASS
+              : row.label === 'Underspend'
+                ? leftoverTone
+                : undefined)
+          const children = row.children ?? []
+          if (children.length === 0) {
+            return (
+              <div key={row.label}>
+                {metricRow(row.label, row.amount, row.to, tone)}
+              </div>
+            )
+          }
+          const open = openDetailLabels.has(row.label)
+          return (
+            <div key={row.label}>
+              <button
+                type="button"
+                className={`flex w-full items-baseline justify-between gap-2 text-left text-[11px] ${tone ?? 'text-neutral-400'}`}
+                aria-expanded={open}
+                onClick={() => {
+                  setOpenDetailLabels((current) => {
+                    const next = new Set(current)
+                    if (next.has(row.label)) next.delete(row.label)
+                    else next.add(row.label)
+                    return next
+                  })
+                }}
+              >
+                <span className="min-w-0 text-left">{row.label}</span>
+                <span className="flex shrink-0 items-center gap-0.5 text-right tabular-nums whitespace-nowrap">
+                  {formatRupiah(row.amount)}
+                  <CollapseChevron expanded={open} size={12} />
+                </span>
+              </button>
+              {open ? (
+                <div className="mt-1 space-y-1 pl-3">
+                  {children.map((child) => (
+                    <div
+                      key={child.label}
+                      className={`flex items-baseline justify-between gap-2 text-[11px] ${tone ?? 'text-neutral-400'}`}
+                    >
+                      <span className="min-w-0 text-left">{child.label}</span>
+                      <span className="shrink-0 text-right tabular-nums whitespace-nowrap">
+                        {formatRupiah(child.amount)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          )
+        })
       : null
 
   const floorFooterText =

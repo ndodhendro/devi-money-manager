@@ -243,6 +243,13 @@ export function evaluateSinkingFundEfLoan(input: {
   editId?: string | null
   editSortOrder?: number
   editCreatedAt?: string
+  /**
+   * Unplanned already used before this draft, including other sinking
+   * shortfalls. The jar shortfall spends this room before Emergency Fund.
+   */
+  unplannedAllowance?: number
+  unplannedUsedBefore?: number
+  monthClosed?: boolean
 }): EfLoanEvaluation {
   const draft = input.draft
   if (
@@ -273,13 +280,24 @@ export function evaluateSinkingFundEfLoan(input: {
     created_at: input.editCreatedAt ?? 'z',
   }
   const after = walkBucketLedger(input.buckets, [...base, draftMovement])
-  const borrowAmount = Math.max(
+  const shortfall = Math.max(
     0,
     after.sinkingBorrowTotal - before.sinkingBorrowTotal,
   )
+  if (shortfall <= 0) return { borrowAmount: 0, source: null }
+  if (input.unplannedAllowance == null) {
+    return { borrowAmount: shortfall, source: 'sinking_fund' }
+  }
+  const allowance = Math.max(0, Math.round(input.unplannedAllowance))
+  const usedBefore = Math.max(0, Math.round(input.unplannedUsedBefore ?? 0))
+  const usedAfter = usedBefore + shortfall
+  const cap = input.monthClosed ? Math.min(allowance, usedBefore) : allowance
+  const efBefore = Math.max(0, usedBefore - cap)
+  const efAfter = Math.max(0, usedAfter - cap)
+  const borrowAmount = Math.max(0, efAfter - efBefore)
   return {
     borrowAmount,
-    source: borrowAmount > 0 ? 'sinking_fund' : null,
+    source: borrowAmount > 0 ? 'guilt_free' : null,
   }
 }
 

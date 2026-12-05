@@ -187,6 +187,8 @@ create table if not exists recurring_bills (
   variable_amount boolean not null default false,
   -- false = monthly amount estimate only (no due dates / checklist)
   is_recurring boolean not null default true,
+  -- false = stays in the month plan, excluded from the Emergency Fund Goal
+  essential boolean not null default true,
   icon text not null default '📌',
   sort_order integer not null default 0,
   is_active boolean not null default true,

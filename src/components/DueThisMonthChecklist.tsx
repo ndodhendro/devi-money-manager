@@ -280,6 +280,7 @@ export function DueThisMonthChecklist({
     useTransactions(monthRange)
   const {
     allocation,
+    progress,
     categoriesById: expenseCatsById,
     bucketsById: progressBucketsById,
     buckets: progressBuckets,
@@ -773,6 +774,9 @@ export function DueThisMonthChecklist({
             draft,
             buckets,
             movements,
+            unplannedAllowance: allocation?.unplanned,
+            unplannedUsedBefore: progress?.unplanned.used ?? 0,
+            monthClosed: policy.monthClosed,
           })
           if (sinkingEval.borrowAmount > 0 && sinkingEval.source) {
             setPendingDone((prev) => {

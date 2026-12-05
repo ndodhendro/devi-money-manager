@@ -53,6 +53,11 @@ export interface RecurringBill {
    * due dates / checklist). Still counts toward monthly totals & planned needs.
    */
   is_recurring: boolean
+  /**
+   * When false, the line stays in the month plan but is excluded from the
+   * Emergency Fund Goal. Missing column (pre-migration) counts as essential.
+   */
+  essential: boolean
   icon: string
   sort_order: number
   is_active: boolean
@@ -541,6 +546,7 @@ function mapBill(row: Record<string, unknown>): RecurringBill {
     variable_amount: Boolean(row.variable_amount),
     // Missing column (pre-migration) → treat as recurring templates.
     is_recurring: row.is_recurring === false ? false : true,
+    essential: row.essential === false ? false : true,
     icon: String(row.icon ?? '📌'),
     sort_order: Number(row.sort_order ?? 0),
     is_active: Boolean(row.is_active),
@@ -990,6 +996,10 @@ function isMissingStartsOnColumn(message: string): boolean {
 function isMissingVariableAmountColumn(message: string): boolean {
   const lower = message.toLowerCase()
   return lower.includes('variable_amount')
+}
+
+function isMissingEssentialColumn(message: string): boolean {
+  return message.toLowerCase().includes('essential')
 }
 
 function isMissingIsRecurringColumn(message: string): boolean {
@@ -1614,6 +1624,8 @@ export type NewRecurringBillInput = {
   starts_on: string | null
   variable_amount: boolean
   is_recurring: boolean
+  /** Omitted or true counts toward the Emergency Fund Goal. */
+  essential?: boolean
   icon: string
 }
 
@@ -2008,7 +2020,11 @@ export async function createRecurringBill(
     }
     throw new Error(result.error.message)
   }
-  return mapBill(result.data!)
+  const created = mapBill(result.data!)
+  if (input.essential === false) {
+    return updateRecurringBill(created.id, { essential: false })
+  }
+  return created
 }
 
 export async function updateRecurringBill(
@@ -2030,6 +2046,7 @@ export async function updateRecurringBill(
     starts_on: string | null
     variable_amount: boolean
     is_recurring: boolean
+    essential: boolean
     icon: string
     is_active: boolean
   }>,
@@ -2117,6 +2134,14 @@ export async function updateRecurringBill(
     ) {
       throw new Error(
         'Run migrate_recurring_variable_amount.sql in Supabase to enable variable amount',
+      )
+    }
+    if (
+      isMissingEssentialColumn(error.message) &&
+      'essential' in nextPatch
+    ) {
+      throw new Error(
+        'Run migrate_recurring_essential.sql in Supabase to mark essential estimates',
       )
     }
     if (

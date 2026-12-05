@@ -34,6 +34,8 @@ interface HistoryTxRowBodyProps {
    * only the overspend portion, not the full transaction).
    */
   amountOverride?: number
+  /** Replaces the default income / expense / transfer amount color. */
+  amountClassName?: string
 }
 
 /**
@@ -46,6 +48,7 @@ export function HistoryTxRowBody({
   planKind,
   showOverspendLabel = false,
   amountOverride,
+  amountClassName,
 }: HistoryTxRowBodyProps) {
   const isTransfer = tx.type === 'transfer'
   const { parentIcon, parentName, childIcon, childName } = isTransfer
@@ -69,15 +72,16 @@ export function HistoryTxRowBody({
           tx.type === 'expense' ? '-' : tx.type === 'income' ? '+' : ''
         }${formatRupiah(shownAmount)}`
       : '—'
-  const amountClass = `truncate text-xs font-semibold leading-none whitespace-nowrap ${
-    shownAmount <= 0
+  const amountTone =
+    amountClassName ??
+    (shownAmount <= 0
       ? 'text-neutral-400'
       : tx.type === 'expense'
         ? AMOUNT_OUT_CLASS
         : tx.type === 'income'
           ? AMOUNT_IN_CLASS
-          : 'text-violet-600 dark:text-violet-300'
-  }`
+          : 'text-violet-600 dark:text-violet-300')
+  const amountClass = `truncate text-xs font-semibold leading-none whitespace-nowrap ${amountTone}`
 
   return (
     <>

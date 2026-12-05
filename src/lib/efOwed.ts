@@ -63,9 +63,58 @@ export type DerivedEfLoan = {
   createdAt: string
 }
 
+/** Transfer into Emergency Fund that can repay loans already open. */
+export type EfRepayment = {
+  id: string
+  amount: number
+  description: string
+  occurredOn: string
+  sortOrder: number
+  createdAt: string
+}
+
 export type DerivedEfOwed = {
   loans: DerivedEfLoan[]
   bySource: EfOwedBySource
+  repayments: EfRepayment[]
+  /**
+   * Portion of Close Month transfers into Emergency Fund that paid open debt.
+   * That cash was already spent, so it stays out of the jar.
+   */
+  closeDebtCover: number
+}
+
+export const EMPTY_DERIVED_EF_OWED: DerivedEfOwed = {
+  loans: [],
+  bySource: EMPTY_EF_OWED,
+  repayments: [],
+  closeDebtCover: 0,
+}
+
+/** Close Month leftover transfer into Emergency Fund. */
+export function isCloseMonthEmergencyTransfer(
+  description: string | null | undefined,
+): boolean {
+  return /^Close Month .+ → Emergency Fund$/.test((description ?? '').trim())
+}
+
+/**
+ * Ledger balance counts the full Close Month transfer. Subtract the part
+ * that paid debt so the jar only keeps leftover that was still unspent.
+ */
+export function emergencyJarBalance(
+  ledgerBalance: number,
+  closeDebtCover: number,
+): number {
+  return Math.round(ledgerBalance) - Math.max(0, Math.round(closeDebtCover))
+}
+
+export type EmergencyFundInflowPreview = {
+  jarBefore: number
+  jarAfter: number
+  debtRepaid: number
+  availableBefore: number
+  availableAfter: number
 }
 
 function nextYearMonth(yearMonth: string): string {
@@ -114,13 +163,16 @@ function loanAsTx(loan: DerivedEfLoan): TransactionWithCategory {
  * A transfer to EF only repays loans that already exist at that moment.
  * Earlier PYF / payday funding is savings in the jar — not a prepayment of
  * later overspend — otherwise owed stays 0 whenever EF was funded.
+ * A transfer in the same month does not repay that month's loans. The month's
+ * overspend stays open until Close Month, or a transfer in a later month.
  * Leftover inflow after paying open loans is savings, not credit for future loans.
  */
 function applyFifoRepayments(
   loans: DerivedEfLoan[],
   repayments: TransactionWithCategory[],
-): DerivedEfLoan[] {
+): { loans: DerivedEfLoan[]; appliedById: Map<string, number> } {
   const next = loans.map((loan) => ({ ...loan, outstanding: loan.amount }))
+  const appliedById = new Map<string, number>()
   type Event =
     | { kind: 'loan'; loan: DerivedEfLoan; tx: TransactionWithCategory }
     | { kind: 'repay'; tx: TransactionWithCategory; amount: number }
@@ -145,15 +197,32 @@ function applyFifoRepayments(
       continue
     }
     let left = event.amount
+    const repaymentMonth = String(event.tx.occurred_on ?? '').slice(0, 7)
+    const settlesThisMonth = isCloseMonthEmergencyTransfer(event.tx.description)
     for (const loan of open) {
       if (left <= 0) break
       if (loan.outstanding <= 0) continue
+      if (!settlesThisMonth && loan.yearMonth === repaymentMonth) continue
       const take = Math.min(loan.outstanding, left)
       loan.outstanding -= take
       left -= take
     }
+    const applied = event.amount - left
+    if (applied > 0) appliedById.set(String(event.tx.id), applied)
   }
-  return next
+  return { loans: next, appliedById }
+}
+
+function closeMonthDebtCover(
+  repayments: EfRepayment[],
+  appliedById: Map<string, number>,
+): number {
+  let cover = 0
+  for (const repayment of repayments) {
+    if (!isCloseMonthEmergencyTransfer(repayment.description)) continue
+    cover += appliedById.get(repayment.id) ?? 0
+  }
+  return cover
 }
 
 function sumBySource(loans: DerivedEfLoan[]): EfOwedBySource {
@@ -193,24 +262,7 @@ export function computeDerivedEfOwed(input: {
 }): DerivedEfOwed {
   const completed = input.transactions.filter((tx) => !tx.complete_later)
   const loans: DerivedEfLoan[] = []
-  const txsById = new Map(completed.map((tx) => [tx.id, tx] as const))
-
   const sinking = walkBucketLedger(input.buckets, input.movements)
-  for (const [txId, amount] of sinking.sinkingBorrowByTxId) {
-    const tx = txsById.get(txId)
-    if (!tx || amount <= 0) continue
-    loans.push({
-      transactionId: tx.id,
-      yearMonth: String(tx.occurred_on).slice(0, 7),
-      source: 'sinking_fund',
-      amount,
-      outstanding: amount,
-      occurredOn: String(tx.occurred_on),
-      sortOrder: Number(tx.sort_order ?? 0),
-      createdAt: String(tx.created_at ?? ''),
-    })
-  }
-
   const checkingIds = checkingBucketIdSet(input.buckets)
   const bucketsById = new Map<string, PaydayBucketRef>(
     input.buckets.map((b) => [
@@ -301,6 +353,7 @@ export function computeDerivedEfOwed(input: {
       checkingBucketIds: checkingIds,
       estimateCoverageKeys,
       dueBillIdByTxId,
+      sinkingBorrowByTxId: sinking.sinkingBorrowByTxId,
     })
     const monthTxsById = new Map(monthTxs.map((tx) => [tx.id, tx] as const))
     const unplannedBorrows = borrowAmountsExceedingTrackAllowance({
@@ -324,17 +377,84 @@ export function computeDerivedEfOwed(input: {
     }
   }
 
-  const repayments = completed.filter(
+  const repaymentTxs = completed.filter(
     (tx) =>
       tx.type === 'transfer' &&
       input.emergencyId != null &&
       tx.to_bucket_id === input.emergencyId &&
       tx.amount > 0,
   )
-  const withOutstanding = applyFifoRepayments(loans, repayments)
+  const fifo = applyFifoRepayments(loans, repaymentTxs)
+  const repayments = repaymentTxs.map(toEfRepayment)
   return {
-    loans: withOutstanding,
-    bySource: sumBySource(withOutstanding),
+    loans: fifo.loans,
+    bySource: sumBySource(fifo.loans),
+    repayments,
+    closeDebtCover: closeMonthDebtCover(repayments, fifo.appliedById),
+  }
+}
+
+function toEfRepayment(tx: TransactionWithCategory): EfRepayment {
+  return {
+    id: tx.id,
+    amount: Math.max(0, Math.round(tx.amount)),
+    description: tx.description ?? '',
+    occurredOn: String(tx.occurred_on),
+    sortOrder: Number(tx.sort_order ?? 0),
+    createdAt: String(tx.created_at ?? ''),
+  }
+}
+
+function repaymentAsTx(repayment: EfRepayment): TransactionWithCategory {
+  return {
+    id: repayment.id,
+    type: 'transfer',
+    amount: repayment.amount,
+    description: repayment.description,
+    occurred_on: repayment.occurredOn,
+    sort_order: repayment.sortOrder,
+    created_at: repayment.createdAt,
+  } as TransactionWithCategory
+}
+
+/**
+ * Close Month leftover allocated to Emergency Fund.
+ * The transfer is ordered after anything already on `occurredOn`.
+ * Cash that pays open debt does not enter the jar. Only the surplus does.
+ * Debt still clears, so Available rises by the full allocation.
+ */
+export function previewEmergencyFundInflow(input: {
+  balance: number
+  loans: DerivedEfLoan[]
+  repayments: EfRepayment[]
+  amount: number
+  occurredOn: string
+}): EmergencyFundInflowPreview {
+  const jarBefore = Math.round(input.balance)
+  const amount = Math.max(0, Math.round(input.amount))
+  const existing = input.repayments.map(repaymentAsTx)
+  const before = applyFifoRepayments(input.loans, existing)
+  const after = applyFifoRepayments(input.loans, [
+    ...existing,
+    repaymentAsTx({
+      id: '__ef_inflow_preview__',
+      amount,
+      description: 'Close Month preview → Emergency Fund',
+      occurredOn: input.occurredOn,
+      sortOrder: 1_000_000_000,
+      createdAt: '9999-12-31T23:59:59.999Z',
+    }),
+  ])
+  const owedBefore = sumBySource(before.loans).total
+  const owedAfter = sumBySource(after.loans).total
+  const debtRepaid = Math.max(0, owedBefore - owedAfter)
+  const jarAfter = jarBefore + amount - debtRepaid
+  return {
+    jarBefore,
+    jarAfter,
+    debtRepaid,
+    availableBefore: Math.max(0, jarBefore - owedBefore),
+    availableAfter: Math.max(0, jarAfter - owedAfter),
   }
 }
 

@@ -73,7 +73,12 @@ export function isActivePlannedSinkingTransfer(
  * Expense estimates on a sinking-linked subcategory are a separate gate —
  * see `countsTowardPlannedNeedsWants`.
  */
-export function isPlannedNeedsSchedule(bill: RecurringBill): boolean {
+export function isPlannedNeedsSchedule(
+  bill: Pick<
+    RecurringBill,
+    'type' | 'is_recurring' | 'interval_unit' | 'interval_months'
+  >,
+): boolean {
   if (bill.type === 'transfer') return true
   if (bill.type !== 'expense') return false
   if (!bill.is_recurring) return true
@@ -123,7 +128,14 @@ export function isSinkingFundedExpenseEstimate(
  * are excluded (the monthly hit is the transfer into that sinking fund).
  */
 export function countsTowardPlannedNeedsWants(
-  bill: RecurringBill,
+  bill: Pick<
+    RecurringBill,
+    | 'type'
+    | 'is_recurring'
+    | 'interval_unit'
+    | 'interval_months'
+    | 'category_id'
+  >,
   buckets?: Iterable<SinkingLinkBucket>,
 ): boolean {
   if (!isPlannedNeedsSchedule(bill)) return false
@@ -234,7 +246,16 @@ export function estimatePlanTag(
  * PYF (emergency / investment) and bonus-funded sinking stay outside it.
  */
 export function isPlannedMonthBill(
-  bill: RecurringBill,
+  bill: Pick<
+    RecurringBill,
+    | 'is_active'
+    | 'type'
+    | 'is_recurring'
+    | 'interval_unit'
+    | 'interval_months'
+    | 'category_id'
+    | 'to_bucket_id'
+  >,
   bucketsById?: Map<string, BucketBudgetRef>,
 ): boolean {
   if (!bill.is_active) return false
@@ -299,6 +320,21 @@ export type PlannedCeilingInput = {
 export function plannedCeiling(input: PlannedCeilingInput): number {
   return sumPlanned(
     input.bills,
+    EMPTY_MONTH_OVERRIDES,
+    input.categoriesById,
+    input.yearMonth,
+    undefined,
+    input.bucketsById,
+  )
+}
+
+/**
+ * Planned lines that still have to be paid if income stops.
+ * Estimates marked not essential stay in `plannedCeiling` and drop out here.
+ */
+export function essentialPlannedCeiling(input: PlannedCeilingInput): number {
+  return sumPlanned(
+    input.bills.filter((bill) => bill.essential !== false),
     EMPTY_MONTH_OVERRIDES,
     input.categoriesById,
     input.yearMonth,
