@@ -59,11 +59,11 @@ export function PinUnlock({ onUnlocked }: PinUnlockProps) {
       >
         <img
           src={APP_LOGO_URL}
-          alt="Devi Budget"
+          alt="Ndod Budget"
           className="mx-auto h-[144px] w-[144px] object-contain"
         />
         <h1 className="mt-4 text-xl font-semibold text-neutral-50">
-          Devi Budget
+          Ndod Budget
         </h1>
         <p className="mt-2 text-sm text-neutral-400">
           Enter the household PIN once on this phone.

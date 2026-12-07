@@ -19,8 +19,8 @@ export default defineConfig({
       registerType: 'prompt',
       includeAssets: ['favicon-32.png', 'pwa-192.png', 'pwa-512.png', 'maskable-512.png'],
       manifest: {
-        name: 'Devi Budget',
-        short_name: 'Devi Budget',
+        name: 'Ndod Budget',
+        short_name: 'Ndod Budget',
         description:
           'Household income & expense tracking, collaborative for couples.',
         theme_color: '#0a0a0a',
