@@ -6,22 +6,22 @@ const nodeProcess = (globalThis as { process?: { env?: Record<string, string | u
 const nodeEnv = nodeProcess?.env
 const supabaseUrl =
   viteEnv?.VITE_SUPABASE_URL ?? nodeEnv?.VITE_SUPABASE_URL
-const supabaseAnonKey =
-  viteEnv?.VITE_SUPABASE_ANON_KEY ?? nodeEnv?.VITE_SUPABASE_ANON_KEY
+const supabasePublishableKey =
+  viteEnv?.VITE_SUPABASE_PUBLISHABLE_KEY ?? nodeEnv?.VITE_SUPABASE_PUBLISHABLE_KEY
 
-export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey)
+export const isSupabaseConfigured = Boolean(supabaseUrl && supabasePublishableKey)
 
 if (!isSupabaseConfigured) {
   // Surface a clear message in dev/prod console instead of a cryptic client error.
   console.warn(
-    '[supabase] VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY belum diisi. ' +
+    '[supabase] VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY belum diisi. ' +
       'Salin .env.example ke .env dan isi kredensial Supabase kamu.',
   )
 }
 
 export const supabase = createClient(
   supabaseUrl ?? 'https://placeholder.supabase.co',
-  supabaseAnonKey ?? 'placeholder-anon-key',
+  supabasePublishableKey ?? 'placeholder-publishable-key',
   {
     auth: {
       // No login flow in this app (see design notes) - disable auth persistence noise.

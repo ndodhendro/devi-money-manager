@@ -289,9 +289,10 @@ create index if not exists month_closes_closed_at_idx on month_closes (closed_at
 
 -- ============================================================
 -- Row Level Security
--- Tidak ada login/auth di app ini (lihat catatan desain). Akses pakai anon
--- key + policy permisif. Cukup aman untuk data budget rumah tangga pribadi
--- selama URL app & anon key tidak disebar publik. Lihat README untuk opsi
+-- Tidak ada login/auth di app ini (lihat catatan desain). Akses pakai
+-- publishable key, yang tetap masuk sebagai role Postgres anon, plus policy
+-- permisif. Cukup aman untuk data budget rumah tangga pribadi selama URL app
+-- & publishable key tidak disebar publik. Lihat README untuk opsi
 -- upgrade keamanan (passphrase) di kemudian hari.
 -- ============================================================
 alter table categories enable row level security;

@@ -16,7 +16,7 @@ MVP saat ini fokus ke **input transaksi yang cepat & tanpa friksi** + riwayat + 
 
 - **Tanpa login/password.** Saat pertama buka di HP, cukup pilih profil "Suami" atau "Istri" sekali — disimpan permanen di `localStorage` device tersebut. Tidak ditanya lagi.
 - **Online-only.** App-shell (tampilan) di-cache oleh service worker supaya buka app instan, tapi mencatat transaksi tetap butuh koneksi internet (tidak ada offline sync).
-- **Keamanan:** karena tanpa login, akses ke Supabase pakai `anon` public key dengan Row Level Security yang permisif (siapapun yang tahu URL app bisa baca/tulis data). Ini sengaja disederhanakan karena datanya adalah budget rumah tangga pribadi (bukan data sensitif seperti rekening/kartu), dan trade-off ini sudah disepakati demi input yang seamless. Kalau suatu saat mau menambah barrier ringan tanpa bikin ribet, opsi termudah adalah passphrase rumah tangga yang divalidasi client-side sebelum menyimpan `localStorage`.
+- **Keamanan:** karena tanpa login, akses ke Supabase pakai publishable key (`sb_publishable_...`) dengan Row Level Security yang permisif (siapapun yang tahu URL app bisa baca/tulis data). Key ini tetap masuk sebagai role Postgres `anon`. Ini sengaja disederhanakan karena datanya adalah budget rumah tangga pribadi (bukan data sensitif seperti rekening/kartu), dan trade-off ini sudah disepakati demi input yang seamless. Kalau suatu saat mau menambah barrier ringan tanpa bikin ribet, opsi termudah adalah passphrase rumah tangga yang divalidasi client-side sebelum menyimpan `localStorage`.
 
 ## Setup
 
@@ -28,7 +28,7 @@ MVP saat ini fokus ke **input transaksi yang cepat & tanpa friksi** + riwayat + 
 4. **Kalau project Supabase sudah dibuat sebelumnya** (sebelum sub-kategori), jalankan juga [`supabase/migrate_subcategories.sql`](supabase/migrate_subcategories.sql) sekali.
 5. **Complete Later:** jalankan [`supabase/migrate_complete_later.sql`](supabase/migrate_complete_later.sql) sekali pada project yang sudah ada.
 6. (Opsional) Jalankan [`supabase/seed_recurring_example.sql`](supabase/seed_recurring_example.sql) untuk mengisi tagihan rutin bulan ini supaya tidak mulai dari nol — sesuaikan dulu nominalnya kalau perlu.
-7. Ambil `Project URL` dan `anon public key` dari **Project Settings > API**.
+7. Ambil `Project URL` dari **Project Settings > API**, dan publishable key (`sb_publishable_...`) dari **Project Settings > API Keys**.
 
 ### 2. Konfigurasi environment
 
@@ -36,7 +36,7 @@ MVP saat ini fokus ke **input transaksi yang cepat & tanpa friksi** + riwayat + 
 cp .env.example .env
 ```
 
-Isi `.env` dengan URL & anon key dari Supabase, plus `VITE_HOUSEHOLD_PIN` (PIN rumah tangga, diminta sekali per device).
+Isi `.env` dengan URL & publishable key dari Supabase, plus `VITE_HOUSEHOLD_PIN` (PIN rumah tangga, diminta sekali per device).
 
 ### 3. Install & jalankan
 
@@ -51,7 +51,7 @@ Buka `http://localhost:5173`. Untuk mencoba pengalaman "install ke home screen" 
 
 1. Push repo ini ke GitHub.
 2. Di **Settings > Pages**, set **Source** ke `GitHub Actions`.
-3. Di **Settings > Secrets and variables > Actions**, tambahkan secret `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, dan `VITE_HOUSEHOLD_PIN`.
+3. Di **Settings > Secrets and variables > Actions**, tambahkan secret `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, dan `VITE_HOUSEHOLD_PIN`.
 4. Push ke branch `main` — workflow [`deploy.yml`](.github/workflows/deploy.yml) otomatis build & deploy.
 5. Buka URL GitHub Pages dari Chrome/Samsung Internet di HP, lalu **Add to Home Screen** / **Install App**.
 
