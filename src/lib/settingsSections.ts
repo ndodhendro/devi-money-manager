@@ -7,9 +7,9 @@ export const SETTINGS_SECTIONS = [
     subtitle: '',
   },
   {
-    to: '/pengaturan/recurring',
-    icon: '📆',
-    title: 'Cashflow Estimates',
+    to: '/pengaturan/categories',
+    icon: '🏷️',
+    title: 'Categories',
     subtitle: '',
   },
   {
@@ -19,16 +19,16 @@ export const SETTINGS_SECTIONS = [
     subtitle: '',
   },
   {
-    to: '/pengaturan/categories',
-    icon: '🏷️',
-    title: 'Categories',
+    to: '/pengaturan/recurring',
+    icon: '📆',
+    title: 'Cashflow Estimates',
     subtitle: '',
   },
 ] as const
 
 export const SettingsIcon = {
   moneyPlan: SETTINGS_SECTIONS[0].icon,
-  recurring: SETTINGS_SECTIONS[1].icon,
+  categories: SETTINGS_SECTIONS[1].icon,
   buckets: SETTINGS_SECTIONS[2].icon,
-  categories: SETTINGS_SECTIONS[3].icon,
+  recurring: SETTINGS_SECTIONS[3].icon,
 } as const

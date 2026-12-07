@@ -18,12 +18,6 @@ export const PLAN_PROGRESS_SECTIONS = [
     subtitle: 'Balances vs your goal amounts',
   },
   {
-    to: '/rencana/payday',
-    icon: '💵',
-    title: 'Payday Allocation',
-    subtitle: 'Sinking and Bonus Allocation',
-  },
-  {
     to: '/rencana/close-month',
     icon: '📒',
     title: 'Close Month',
@@ -43,7 +37,6 @@ function planSection<T extends PlanTo>(to: T) {
 }
 
 export const PlanIcon = {
-  payday: planSection('/rencana/payday').icon,
   closeMonth: planSection('/rencana/close-month').icon,
   recurring: planSection('/rencana/recurring').icon,
   monthlyProgress: planSection('/rencana/monthly-progress').icon,
@@ -51,7 +44,6 @@ export const PlanIcon = {
 } as const
 
 export const PlanTitle = {
-  payday: planSection('/rencana/payday').title,
   closeMonth: planSection('/rencana/close-month').title,
   recurring: planSection('/rencana/recurring').title,
   monthlyProgress: planSection('/rencana/monthly-progress').title,

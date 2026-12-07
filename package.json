@@ -1,7 +1,7 @@
 {
   "name": "ndod-money-manager",
   "private": true,
-  "version": "2.1.8",
+  "version": "2.2.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
