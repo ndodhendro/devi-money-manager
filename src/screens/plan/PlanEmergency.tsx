@@ -613,7 +613,7 @@ export function PlanEmergency() {
         emergency &&
         efTarget <= 0 && (
           <p className="mt-4 rounded-xl bg-white p-3 text-sm text-neutral-500 shadow-sm dark:bg-neutral-800 dark:text-neutral-400">
-            Mark estimates as Essential in Settings → Monthly Estimates and
+            Mark estimates as Essential in Settings → Cashflow Estimates and
             set the emergency multiplier in Settings → Money Plan for the
             overall target.
           </p>

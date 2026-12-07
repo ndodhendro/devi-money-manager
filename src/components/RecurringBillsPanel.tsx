@@ -13,6 +13,7 @@ import { useTransactions } from '../hooks/useTransactions'
 import { ActionEmoji } from '../lib/actionEmoji'
 import { showAppToast } from '../lib/appToast'
 import { areAllCollapseOpen } from '../lib/collapseState'
+import type { EstimateQuickAddDraft } from '../lib/estimateQuickAdd'
 import { FormattedAmountInput } from './FormattedAmountInput'
 import { formatPctLabel, formatRupiah, noteOrDefault, todayIso } from '../lib/format'
 import { isBlankSearch, matchesRecurringBillSearch } from '../lib/listSearch'
@@ -24,6 +25,7 @@ import {
 import { getStoredCircle, getStoredProfile, setStoredCircle } from '../lib/profile'
 import {
   currentMonthCursor,
+  formatDueDayOption,
   monthCursorKey,
   monthCursorRange,
   yearMonthFromIso,
@@ -124,6 +126,8 @@ interface RecurringBillsPanelProps {
   /** When set by the route, keep the panel form in sync with the URL. */
   routeWantForm?: boolean
   routeEditId?: string | null
+  /** Prefill for Add Estimate opened from an incomplete sinking fund. */
+  quickAddDraft?: EstimateQuickAddDraft | null
 }
 
 export function RecurringBillsPanel({
@@ -131,6 +135,7 @@ export function RecurringBillsPanel({
   backToListRef,
   routeWantForm,
   routeEditId = null,
+  quickAddDraft = null,
 }: RecurringBillsPanelProps = {}) {
   const monthOptions = useMemo(
     () =>
@@ -228,6 +233,7 @@ export function RecurringBillsPanel({
   const [highlightId, setHighlightId] = useState<string | null>(null)
   const highlightRef = useRef<HTMLDivElement | null>(null)
   const hydratedEditIdRef = useRef<string | null>(null)
+  const quickAddAppliedRef = useRef(false)
   const editBaselineRef = useRef<{
     type: TransactionType
     category_id: string | null
@@ -283,6 +289,42 @@ export function RecurringBillsPanel({
   }, [routeWantForm, routeEditId, bills])
 
   useEffect(() => {
+    if (!routeWantForm || routeEditId || !quickAddDraft) return
+    if (quickAddAppliedRef.current) return
+    quickAddAppliedRef.current = true
+    setEditingId(null)
+    setType(quickAddDraft.type)
+    setAmountDigits(
+      quickAddDraft.amount != null && quickAddDraft.amount > 0
+        ? String(Math.round(quickAddDraft.amount))
+        : '',
+    )
+    setOwner(quickAddDraft.owner ?? null)
+    setCircle(quickAddDraft.circle ?? null)
+    setDueDay(1)
+    setIntervalUnit('month')
+    setIntervalMonths(1)
+    setStartsYearMonth(currentYearMonthValue())
+    setStartsOn(todayIso())
+    setEndsYearMonth('')
+    setVariableAmount(false)
+    setIsRecurring(true)
+    setEssential(true)
+    setFromBucket(undefined)
+    closePickers()
+    if (quickAddDraft.type === 'transfer') {
+      setCategoryId(null)
+      setToBucket(quickAddDraft.toBucketId)
+      setNote('')
+    } else {
+      setCategoryId(quickAddDraft.categoryId ?? null)
+      setToBucket(undefined)
+      setNote(quickAddDraft.note ?? '')
+    }
+    setView('form')
+  }, [routeWantForm, routeEditId, quickAddDraft])
+
+  useEffect(() => {
     if (!backToListRef) return
     backToListRef.current = () => {
       resetForm()
@@ -294,6 +336,12 @@ export function RecurringBillsPanel({
   })
 
   const amountRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!routeWantForm || routeEditId || !quickAddDraft) return
+    if (!quickAddAppliedRef.current) return
+    amountRef.current?.focus()
+  }, [routeWantForm, routeEditId, quickAddDraft])
   const noteRef = useRef<HTMLInputElement>(null)
   const intervalMonthsRef = useRef<HTMLSelectElement>(null)
   const dueDayRef = useRef<HTMLSelectElement>(null)
@@ -381,7 +429,7 @@ export function RecurringBillsPanel({
             endsYearMonth: bill.ends_year_month,
             startsOn: bill.starts_on,
           })
-        : 'Monthly estimate'
+        : 'Cashflow estimate'
       return matchesRecurringBillSearch(searchQuery, bill, display, {
         amount,
         planTag,
@@ -1100,7 +1148,7 @@ export function RecurringBillsPanel({
     return (
       <p className="rounded-xl bg-white p-3 text-sm text-neutral-500 shadow-sm dark:bg-neutral-800 dark:text-neutral-400">
         Run <code className="text-xs">migrate_recurring_bills.sql</code> in
-        Supabase SQL Editor to enable monthly estimates.
+        Supabase SQL Editor to enable cashflow estimates.
       </p>
     )
   }
@@ -1170,7 +1218,7 @@ export function RecurringBillsPanel({
       )}
       {view === 'list' ? (
         <GroupedListFrame
-          label="Monthly Estimates"
+          label="Cashflow Estimates"
           expanded={dayGroupsExpanded}
           onToggle={(expanded) => {
             setDayGroupsExpanded(expanded)
@@ -1210,7 +1258,7 @@ export function RecurringBillsPanel({
                 value={searchQuery}
                 onChange={setSearchQuery}
                 placeholder="Search estimates…"
-                aria-label="Search monthly estimates"
+                aria-label="Search cashflow estimates"
                 className="min-w-0 flex-1"
               />
               <button
@@ -1666,7 +1714,11 @@ export function RecurringBillsPanel({
               >
                 {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
                   <option key={d} value={d}>
-                    Day {d}
+                    {formatDueDayOption(
+                      startsParts.year,
+                      startsParts.month - 1,
+                      d,
+                    )}
                   </option>
                 ))}
               </select>
@@ -1864,7 +1916,7 @@ export function RecurringBillsPanel({
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title="Delete estimate?"
-        message={`“${deleteLabel}” will be removed from Monthly Estimates. Past checklist logs stay linked.`}
+        message={`“${deleteLabel}” will be removed from Cashflow Estimates. Past checklist logs stay linked.`}
         confirmLabel="Delete"
         cancelLabel="Cancel"
         busy={deleting}

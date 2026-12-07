@@ -73,12 +73,8 @@ export function useHistoryTxMeta(input: {
 
   const sinkingExpenseCoverageKeys = useMemo(
     () =>
-      estimateSinkingExpenseCoverageKeys(
-        bills,
-        categoriesById,
-        bucketsById.values(),
-      ),
-    [bills, categoriesById, bucketsById],
+      estimateSinkingExpenseCoverageKeys(bills, categoriesById, buckets),
+    [bills, categoriesById, buckets],
   )
 
   const sinkingBorrowByTxId = useMemo(

@@ -30,7 +30,7 @@ interface RecurringBillRowContentProps {
   /** Calendar current month already logged — drives "X months left". */
   currentMonthDone?: boolean
   /**
-   * Settings Monthly Estimates: YYYY-MM for "N× this month" on weekly /
+   * Settings Cashflow Estimates: YYYY-MM for "N× this month" on weekly /
    * biweekly rows (aligned with planned-needs weighting).
    */
   thisMonthYearMonth?: string

@@ -574,7 +574,7 @@ export async function updateBucket(
     patch.funding_source != null &&
     !isSinkingFundingSource(patch.funding_source)
   ) {
-    throw new Error('Pick Monthly Estimate or Bonus Income for this sinking fund')
+    throw new Error('Pick Cashflow Estimate or Bonus Income for this sinking fund')
   }
 
   const { data: existing, error: existingError } = await supabase

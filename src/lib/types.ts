@@ -69,12 +69,12 @@ export const BUCKET_KIND_LABELS: Record<BucketKind, string> = {
 export const SINKING_FUND_LABEL_CLASS =
   'text-sky-600 dark:text-sky-400'
 
-/** Sinking fund with no active transfer in Monthly Estimates. */
-export const NO_TRANSFER_LABEL = 'No Transfer in Monthly Estimate'
+/** Sinking fund with no active transfer in Cashflow Estimates. */
+export const NO_TRANSFER_LABEL = 'No Transfer in Cashflow Estimate'
 export const NO_TRANSFER_LABEL_CLASS = 'text-amber-600 dark:text-amber-400'
 
-/** Sinking fund with no active expense on its category in Monthly Estimates. */
-export const NO_EXPENSE_LABEL = 'No Expense in Monthly Estimate'
+/** Sinking fund with no active expense on its category in Cashflow Estimates. */
+export const NO_EXPENSE_LABEL = 'No Expense in Cashflow Estimate'
 export const NO_EXPENSE_LABEL_CLASS = 'text-amber-600 dark:text-amber-400'
 
 /** Sinking fund whose transfer rate and expense rate differ. */
@@ -93,7 +93,7 @@ export const SINKING_FUNDING_SOURCE_LABELS: Record<
   SinkingFundingSource,
   string
 > = {
-  monthly_estimate: 'Monthly Estimate',
+  monthly_estimate: 'Cashflow Estimate',
   bonus: 'Bonus Income (THR)',
 }
 
@@ -128,7 +128,7 @@ export interface Bucket {
   opening_transfers: number
   /**
    * How a sinking fund is filled. Ignored for emergency/investment.
-   * `monthly_estimate` = transfer in Monthly Estimates;
+   * `monthly_estimate` = transfer in Cashflow Estimates;
    * `bonus` = Holiday Bonus (THR) / Performance Bonus allocation.
    */
   funding_source: SinkingFundingSource
@@ -189,7 +189,7 @@ export interface Transaction {
   circle: Circle
   occurred_on: string
   is_recurring: boolean
-  /** Links a recurring due-item check back to its monthly estimate bill. Null for Quick Add manual entries. */
+  /** Links a recurring due-item check back to its cashflow estimate bill. Null for Quick Add manual entries. */
   recurring_bill_id: string | null
   /** Placeholder to finish later; note required, other fields optional. */
   complete_later: boolean

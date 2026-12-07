@@ -4,7 +4,7 @@ interface NoExpenseLabelProps {
   className?: string
 }
 
-/** Text-only marker for sinking funds with no Monthly Estimate expense. */
+/** Text-only marker for sinking funds with no Cashflow Estimate expense. */
 export function NoExpenseLabel({ className = '' }: NoExpenseLabelProps) {
   return (
     <span

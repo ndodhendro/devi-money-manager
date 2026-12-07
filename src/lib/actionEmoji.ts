@@ -13,6 +13,6 @@ export const ActionEmoji = {
   restore: '♻️',
   /** Same glyph as transfer-type rows (`TRANSFER_TYPE_ICON`). */
   allocate: '➡️',
-  /** Monthly estimate counts toward the Emergency Fund Goal. */
+  /** Cashflow estimate counts toward the Emergency Fund Goal. */
   essential: '🛡️',
 } as const

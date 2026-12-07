@@ -105,7 +105,7 @@ export function monthBudgetDetailDescription(
     case 'unplanned':
       return 'Transactions counted toward Unplanned: spend outside estimates, the part above each estimate line, and sinking-fund shortfalls.'
     case 'planned-overspend':
-      return 'Amounts above each Monthly Estimate line. Already included in Unplanned.'
+      return 'Amounts above each Cashflow Estimate line. Already included in Unplanned.'
     case 'unplanned-overspend':
       return 'The part of Unplanned spend that is past its allowance, including sinking-fund shortfalls that did not fit. Oldest spending uses the allowance first.'
     case 'sinking-overspend':

@@ -205,6 +205,38 @@ function indexToYearMonth(index: number): string {
   return `${year}-${String(month).padStart(2, '0')}`
 }
 
+/**
+ * Months of transfers still needed to reach `target` from `balance`.
+ * Uses the Cashflow Estimate transfer rate only; later spending is not subtracted.
+ * Null when there is no target or no transfer rate.
+ */
+export function sinkingMonthsToTargetHint(input: {
+  target: number
+  balance: number
+  monthlyRate: number
+}): string | null {
+  const target = Math.round(input.target)
+  const balance = Math.round(input.balance)
+  if (target <= 0 || !(input.monthlyRate > 0)) return null
+  const gap = target - balance
+  if (gap <= 0) return 'Target reached at the current balance.'
+  const months = Math.max(1, Math.ceil(gap / input.monthlyRate))
+  const unit = months === 1 ? 'month' : 'months'
+  const rateLabel = formatRupiah(Math.round(input.monthlyRate))
+  return `${months} ${unit} to reach the target at ${rateLabel} / month.`
+}
+
+/** Sum of active transfer estimates into this bucket, as rupiah per month. */
+export function sinkingMonthlyTransferRate(
+  bucketId: string,
+  bills: readonly TransferScheduleBill[],
+): number {
+  return fundingTransfers(new Set([bucketId]), bills).reduce(
+    (sum, bill) => sum + monthlyTransferRate(bill),
+    0,
+  )
+}
+
 /** Approximate monthly contribution from a transfer estimate. */
 export function monthlyTransferRate(bill: TransferScheduleBill): number {
   const amount = Math.max(0, Number(bill.amount) || 0)
@@ -219,7 +251,7 @@ export function monthlyTransferRate(bill: TransferScheduleBill): number {
 
 function fundingTransfers(
   destinationIds: Set<string>,
-  bills: TransferScheduleBill[],
+  bills: readonly TransferScheduleBill[],
 ): TransferScheduleBill[] {
   return bills.filter(
     (bill) =>

@@ -9,7 +9,7 @@ interface SinkingFundingToggleProps {
   onChange: (source: SinkingFundingSource) => void
 }
 
-/** Segmented Monthly Estimate / Bonus Income (THR). */
+/** Segmented Cashflow Estimate / Bonus Income (THR). */
 export function SinkingFundingToggle({
   value,
   onChange,

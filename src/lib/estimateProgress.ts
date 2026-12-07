@@ -241,7 +241,7 @@ function billMatchesPlanned(
 }
 
 /**
- * Per Monthly Estimate line: planned vs actual for Needs/Wants this month.
+ * Per Cashflow Estimate line: planned vs actual for Needs/Wants this month.
  * Same inclusion rules as sumPlannedNeeds / sumCommittedWants except
  * sinking-linked expense estimates stay here for envelope tracking.
  * Planned = this-month amount (override or template) × occurrences

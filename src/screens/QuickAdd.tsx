@@ -111,7 +111,8 @@ export function QuickAdd({ isActive = true }: QuickAddProps) {
     const [y, m] = yearMonth.split('-').map(Number)
     return monthRange(y, m - 1)
   }, [yearMonth])
-  const { transactions: monthTransactions } = useTransactions(monthTxRange)
+  const { transactions: monthTransactions, reload: reloadMonthTx } =
+    useTransactions(monthTxRange)
   const {
     allocation,
     progress,
@@ -122,6 +123,7 @@ export function QuickAdd({ isActive = true }: QuickAddProps) {
     bucketsById,
     buckets: allBuckets,
     dueBillIdByTxId,
+    reload: reloadBudget,
   } = useFreeGuiltyProgress(yearMonth, monthTransactions)
 
   const amountRef = useRef<HTMLInputElement | null>(null)
@@ -160,9 +162,10 @@ export function QuickAdd({ isActive = true }: QuickAddProps) {
     type === 'transfer' ? undefined : type
   const { treeByUsage, byId, loading: loadingCategories, reload } =
     useCategories(categoryType)
-  const { byId: expenseCategoriesById } = useCategories('expense', {
-    includeInactive: true,
-  })
+  const { byId: expenseCategoriesById, reload: reloadExpenseCategories } =
+    useCategories('expense', {
+      includeInactive: true,
+    })
   const {
     buckets,
     movements,
@@ -257,9 +260,25 @@ export function QuickAdd({ isActive = true }: QuickAddProps) {
     }
     if (isActive && !wasActiveRef.current) {
       resetForm()
+      // Parked Quick Add keeps its first fetch. Settings edits won't show
+      // until these lists are read again.
+      void reload()
+      void reloadExpenseCategories()
+      void reloadBuckets({ silent: true })
+      void reloadBudget()
+      void reloadMonthTx({ silent: true })
     }
     wasActiveRef.current = isActive
-  }, [isActive, isEditing, searchParams])
+  }, [
+    isActive,
+    isEditing,
+    searchParams,
+    reload,
+    reloadExpenseCategories,
+    reloadBuckets,
+    reloadBudget,
+    reloadMonthTx,
+  ])
 
   useLayoutEffect(() => {
     if (isEditing || !isActive || loadingExisting) return

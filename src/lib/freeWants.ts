@@ -214,7 +214,7 @@ export function iterWeekMondays(
   return out
 }
 
-/** Row tag for Settings Monthly Estimates sort order. */
+/** Row tag for Settings Cashflow Estimates sort order. */
 export type EstimatePlanTag = 'emergency' | 'investment'
 
 /** Sort: Emergency → Investment → other. */
@@ -225,7 +225,7 @@ export function estimatePlanTagSortRank(tag: EstimatePlanTag | null): number {
 }
 
 /**
- * Tag for Settings Monthly Estimates list sorting.
+ * Tag for Settings Cashflow Estimates list sorting.
  * Transfer → Emergency or Investment destination. Expenses stay untagged.
  */
 export function estimatePlanTag(
@@ -268,7 +268,7 @@ export function isPlannedMonthBill(
 }
 
 /**
- * Planned ceiling for a YYYY-MM from Monthly Estimates:
+ * Planned ceiling for a YYYY-MM from Cashflow Estimates:
  * expense lines on the short schedule, plus transfers into non-bonus sinking
  * funds. The typed amount is the full line ceiling (any cushion lives there).
  * Skips do not shrink Month Budget leftover; pass `undefined` to ignore skips.
@@ -367,7 +367,7 @@ export type EstimateMonthTotals = {
 }
 
 /**
- * Monthly estimate totals by transaction type (occurrence-weighted).
+ * Cashflow estimate totals by transaction type (occurrence-weighted).
  * Expense lines use the same short schedule as Payday Planned Needs/Wants
  * (non-recurring / weekly / biweekly / monthly) so multi-month expenses
  * and sinking-linked expenses are not double-counted against income.
@@ -386,12 +386,15 @@ export function sumEstimateTotalsByType(
     income: 0,
     transfer: 0,
   }
+  // Copy once. A Map iterator is spent after the first bill, which counted
+  // later sinking-linked expenses in This Month Totals.
+  const bucketList = buckets ? [...buckets] : undefined
   for (const bill of bills) {
     if (!bill.is_active) continue
     // Align expense aggregate with Payday — list rows still show all due items.
     if (
       bill.type === 'expense' &&
-      !countsTowardPlannedNeedsWants(bill, buckets)
+      !countsTowardPlannedNeedsWants(bill, bucketList)
     ) {
       continue
     }

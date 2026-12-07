@@ -56,7 +56,7 @@ export interface PaydayAllocation {
   totalIncome: number
   /** THR + Performance Bonus for the month. */
   bonusIncome: number
-  /** Sum of Monthly Estimate lines on the Planned ceiling. */
+  /** Sum of Cashflow Estimate lines on the Planned ceiling. */
   planned: number
   /** Regular income − Planned − Pay Yourself First, plus opening carry. */
   unplanned: number

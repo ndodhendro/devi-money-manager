@@ -72,6 +72,22 @@ export function daysInMonth(year: number, month: number): number {
   return new Date(year, month + 1, 0).getDate()
 }
 
+/** Due-day option in a known month, e.g. "Day 26 · Thursday". `month` is 0-indexed.
+ * Days that do not exist in that month stay "Day 31" — no invented weekday.
+ */
+export function formatDueDayOption(
+  year: number,
+  month: number,
+  day: number,
+): string {
+  const last = daysInMonth(year, month)
+  if (day < 1 || day > last) return `Day ${day}`
+  const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(
+    new Date(year, month, day),
+  )
+  return `Day ${day} · ${weekday}`
+}
+
 /** occurred_on for a recurring checklist log (due day clamped to month length). */
 export function recurringOccurredOn(
   cursor: MonthCursor,

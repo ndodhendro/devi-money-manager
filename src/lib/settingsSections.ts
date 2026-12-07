@@ -9,7 +9,7 @@ export const SETTINGS_SECTIONS = [
   {
     to: '/pengaturan/recurring',
     icon: '📆',
-    title: 'Monthly Estimates',
+    title: 'Cashflow Estimates',
     subtitle: '',
   },
   {

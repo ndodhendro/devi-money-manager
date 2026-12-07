@@ -3,6 +3,10 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { RecurringBillsPanel } from '../../components/RecurringBillsPanel'
 import { SettingsSubPage } from '../../components/SettingsSubPage'
 import { dismissNumericKeyboard } from '../../lib/keyboardFocus'
+import {
+  BUCKET_QUICK_ADD_RETURN_KEY,
+  readEstimateQuickAddDraft,
+} from '../../lib/estimateQuickAdd'
 import { SettingsIcon } from '../../lib/settingsSections'
 
 export function SettingsRecurring() {
@@ -12,20 +16,33 @@ export function SettingsRecurring() {
   const backToListRef = useRef<(() => void) | null>(null)
 
   const isNew = location.pathname === '/pengaturan/recurring/new'
+  const quickAddDraft = readEstimateQuickAddDraft(location.state)
+  const returnBucketId = quickAddDraft?.bucketId ?? null
   const editId = billId && billId !== 'new' ? billId : null
   const inForm = isNew || editId != null
 
   const title = !inForm
-    ? 'Monthly Estimates'
+    ? 'Cashflow Estimates'
     : editId
       ? 'Edit Estimate'
       : 'Add Estimate'
 
+  const leaveForm = useCallback(() => {
+    if (returnBucketId) {
+      navigate('/pengaturan/buckets', {
+        replace: true,
+        state: { [BUCKET_QUICK_ADD_RETURN_KEY]: returnBucketId },
+      })
+      return
+    }
+    navigate('/pengaturan/recurring', { replace: true })
+  }, [navigate, returnBucketId])
+
   const goList = useCallback(() => {
     dismissNumericKeyboard()
     backToListRef.current?.()
-    navigate('/pengaturan/recurring', { replace: true })
-  }, [navigate])
+    leaveForm()
+  }, [leaveForm])
 
   // Phone Back navigates to list route → sync panel UI.
   useEffect(() => {
@@ -54,11 +71,9 @@ export function SettingsRecurring() {
       }
       // Panel left the form (save / cancel). Sync URL only when it still
       // points at the form — avoids fighting phone-Back navigation.
-      if (inForm) {
-        navigate('/pengaturan/recurring', { replace: true })
-      }
+      if (inForm) leaveForm()
     },
-    [editId, inForm, isNew, navigate],
+    [editId, inForm, isNew, navigate, leaveForm],
   )
 
   return (
@@ -72,6 +87,7 @@ export function SettingsRecurring() {
         backToListRef={backToListRef}
         routeEditId={editId}
         routeWantForm={inForm}
+        quickAddDraft={isNew ? quickAddDraft : null}
       />
     </SettingsSubPage>
   )

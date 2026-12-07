@@ -676,7 +676,7 @@ export function isRecurringActiveInMonth(
 }
 
 /**
- * Counts toward monthly estimate totals / planned needs for YYYY-MM.
+ * Counts toward cashflow estimate totals / planned needs for YYYY-MM.
  * Non-recurring estimates always count while active; recurring need dates.
  */
 export function isEstimateActiveInMonth(
@@ -862,7 +862,7 @@ export function formatRecurringMeta(
   },
 ): string {
   if (!bill.is_recurring) {
-    return 'Monthly estimate'
+    return 'Cashflow estimate'
   }
 
   const remaining = bill.ends_year_month

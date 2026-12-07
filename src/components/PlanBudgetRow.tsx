@@ -207,7 +207,7 @@ export function PlanBudgetRow({
    * segment and a second leftover line show the projection.
    */
   upcoming?: number
-  /** Remaining room on non-recurring Monthly Estimate lines. */
+  /** Remaining room on non-recurring Cashflow Estimate lines. */
   unscheduled?: number
   /** Overrides the floor footer left text (e.g. sinking pace vs expected). */
   footerNote?: string | null

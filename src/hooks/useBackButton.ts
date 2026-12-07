@@ -7,6 +7,10 @@ import {
   registerBackHandler,
 } from '../lib/overlayBack'
 import { dismissNumericKeyboard } from '../lib/keyboardFocus'
+import {
+  BUCKET_QUICK_ADD_RETURN_KEY,
+  readEstimateQuickAddDraft,
+} from '../lib/estimateQuickAdd'
 
 const EXIT_ARM_MS = 2000
 
@@ -59,12 +63,14 @@ export function useBackButtonTrap(): void {
   const navigate = useNavigate()
   const stickyHref = useRef(window.location.href)
   const pathRef = useRef(location.pathname)
+  const stateRef = useRef(location.state)
   const exitArmed = useRef(false)
   const exitTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const allowExit = useRef(false)
   const trapSeq = useRef(0)
 
   pathRef.current = location.pathname
+  stateRef.current = location.state
 
   function clearExitArm() {
     exitArmed.current = false
@@ -142,7 +148,17 @@ export function useBackButtonTrap(): void {
         clearExitArm()
         hideAppToast()
         dismissNumericKeyboard()
+        const returnBucketId = readEstimateQuickAddDraft(
+          stateRef.current,
+        )?.bucketId
         window.setTimeout(() => {
+          if (returnBucketId) {
+            navigate('/pengaturan/buckets', {
+              replace: true,
+              state: { [BUCKET_QUICK_ADD_RETURN_KEY]: returnBucketId },
+            })
+            return
+          }
           navigate('/pengaturan/recurring', { replace: true })
         }, 0)
         return

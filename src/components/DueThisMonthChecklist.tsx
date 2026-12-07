@@ -1072,7 +1072,7 @@ export function DueThisMonthChecklist({
       <p className="rounded-xl bg-white p-3 text-sm text-neutral-500 shadow-sm dark:bg-neutral-800 dark:text-neutral-400">
         Run migration{' '}
         <code className="text-xs">migrate_recurring_bills.sql</code> in
-        Supabase, then add items in Settings → Monthly Estimates.
+        Supabase, then add items in Settings → Cashflow Estimates.
       </p>,
     )
   }

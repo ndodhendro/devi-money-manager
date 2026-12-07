@@ -6,6 +6,7 @@ import {
   type KeyboardEvent,
   type MutableRefObject,
 } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useBuckets } from '../hooks/useBuckets'
 import { useCategories } from '../hooks/useCategories'
 import { usePyfSettings } from '../hooks/usePyfSettings'
@@ -30,7 +31,16 @@ import { formatNumber, formatRupiah } from '../lib/format'
 import { emergencyFundTarget } from '../lib/moneyPlan'
 import { currentMonthCursor, monthCursorKey } from '../lib/monthCursor'
 import { isBlankSearch, matchesBucketSearch } from '../lib/listSearch'
+import {
+  ESTIMATE_QUICK_ADD_STATE_KEY,
+  sinkingEstimateQuickAddDraft,
+  type EstimateQuickAddDraft,
+} from '../lib/estimateQuickAdd'
 import { sinkingEstimateRateGap } from '../lib/sinkingEstimateBalance'
+import {
+  sinkingMonthlyTransferRate,
+  sinkingMonthsToTargetHint,
+} from '../lib/sinkingFundPace'
 import {
   fetchRecurringBills,
   isMissingRecurringSchema,
@@ -66,6 +76,8 @@ interface BucketManagePanelProps {
   backToListRef?: MutableRefObject<(() => void) | null>
   routeWantForm?: boolean
   routeEditId?: string | null
+  /** Row to flash after returning from a Cashflow Estimate quick add. */
+  highlightBucketId?: string | null
 }
 
 export function BucketManagePanel({
@@ -74,7 +86,9 @@ export function BucketManagePanel({
   backToListRef,
   routeWantForm,
   routeEditId = null,
+  highlightBucketId = null,
 }: BucketManagePanelProps = {}) {
+  const navigate = useNavigate()
   const { buckets, byId: bucketsById, loading, error, reload } = useBuckets()
   const { settings: pyfSettings } = usePyfSettings()
   const {
@@ -174,7 +188,7 @@ export function BucketManagePanel({
     return ids
   }, [buckets])
 
-  /** Leaf Monthly Estimate funds whose yearly transfer rate ≠ expense rate. */
+  /** Leaf Cashflow Estimate funds whose yearly transfer rate ≠ expense rate. */
   const amountsDifferTitles = useMemo(() => {
     const titles = new Map<string, string>()
     if (!billsReady) return titles
@@ -229,6 +243,21 @@ export function BucketManagePanel({
 
   function sinkingAmountsDifferTitle(bucket: BucketWithBalance): string | null {
     return amountsDifferTitles.get(bucket.id) ?? null
+  }
+
+  function sinkingQuickAddDraft(
+    bucket: BucketWithBalance,
+  ): EstimateQuickAddDraft | null {
+    if (!billsReady) return null
+    return sinkingEstimateQuickAddDraft(bucket, bills, {
+      isParent: sinkingParentIds.has(bucket.id),
+    })
+  }
+
+  function openEstimateQuickAdd(draft: EstimateQuickAddDraft) {
+    navigate('/pengaturan/recurring/new', {
+      state: { [ESTIMATE_QUICK_ADD_STATE_KEY]: draft },
+    })
   }
 
   function sinkingFundedFromBonus(bucket: BucketWithBalance): boolean {
@@ -383,6 +412,18 @@ export function BucketManagePanel({
   }, [buckets, editingId])
   const isSinkingForm = !editingId || editingBucket?.kind === 'sinking'
   const showOpeningBalance = !isSinkingForm && !editingHasChildren
+  const sinkingMonthsHint = useMemo(() => {
+    if (!editingBucket || editingBucket.kind !== 'sinking') return null
+    if (fundingSource === 'bonus') return null
+    if (!billsReady) return null
+    const target = Number(targetDigits)
+    if (!targetDigits || !Number.isFinite(target) || target <= 0) return null
+    return sinkingMonthsToTargetHint({
+      target,
+      balance: editingBucket.own_balance,
+      monthlyRate: sinkingMonthlyTransferRate(editingBucket.id, bills),
+    })
+  }, [editingBucket, fundingSource, billsReady, targetDigits, bills])
 
   const isCategoryLinkedSinking =
     editingBucket?.kind === 'sinking' && Boolean(editingBucket.category_id)
@@ -456,6 +497,14 @@ export function BucketManagePanel({
     }
   })
 
+  const consumedReturnIdRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!highlightBucketId || loading || view !== 'list') return
+    if (consumedReturnIdRef.current === highlightBucketId) return
+    consumedReturnIdRef.current = highlightBucketId
+    setHighlightId(highlightBucketId)
+  }, [highlightBucketId, loading, view])
+
   useEffect(() => {
     if (!highlightId) return
     const t = window.setTimeout(() => setHighlightId(null), 1800)
@@ -519,7 +568,7 @@ export function BucketManagePanel({
       behavior: 'smooth',
       block: 'center',
     })
-  }, [highlightId, loading, view, buckets])
+  }, [highlightId, loading, view, buckets, expandedParentIds])
 
   async function refresh() {
     await reload()
@@ -861,6 +910,8 @@ export function BucketManagePanel({
                                 : false
                             }
                             missingTransfer={sinkingMissingTransfer}
+                            quickAddDraft={sinkingQuickAddDraft}
+                            onQuickAddEstimate={openEstimateQuickAdd}
                             missingExpense={sinkingMissingExpense}
                             amountsDifferTitle={sinkingAmountsDifferTitle}
                             fundedFromBonus={sinkingFundedFromBonus}
@@ -1026,6 +1077,11 @@ export function BucketManagePanel({
                   onKeyDown={handleTargetKeyDown}
                   className="w-full rounded-lg bg-neutral-100 px-3 py-2 text-sm dark:bg-neutral-700 dark:text-neutral-100"
                 />
+                {sinkingMonthsHint ? (
+                  <span className="mt-1 block text-[11px] text-neutral-400">
+                    {sinkingMonthsHint}
+                  </span>
+                ) : null}
               </label>
             ) : null}
 
@@ -1040,8 +1096,8 @@ export function BucketManagePanel({
                 />
                 <span className="mt-1 block text-[11px] text-neutral-400">
                   {fundingSource === 'bonus'
-                    ? 'Filled from Holiday Bonus (THR) and Performance Bonus, not a Monthly Estimate transfer.'
-                    : 'Fund this with a transfer in Monthly Estimates.'}
+                    ? 'Filled from Holiday Bonus (THR) and Performance Bonus, not a Cashflow Estimate transfer.'
+                    : 'Fund this with a transfer in Cashflow Estimates.'}
                 </span>
               </div>
             ) : null}
@@ -1155,6 +1211,8 @@ function BucketTreeRows({
   amountsDifferTitle,
   fundedFromBonus = () => false,
   emergencyAutoTarget,
+  quickAddDraft,
+  onQuickAddEstimate,
 }: {
   node: BucketTreeNode
   openSwipeId: string | null
@@ -1172,6 +1230,8 @@ function BucketTreeRows({
   amountsDifferTitle: (bucket: BucketWithBalance) => string | null
   fundedFromBonus?: (bucket: BucketWithBalance) => boolean
   emergencyAutoTarget: number
+  quickAddDraft?: (bucket: BucketWithBalance) => EstimateQuickAddDraft | null
+  onQuickAddEstimate?: (draft: EstimateQuickAddDraft) => void
 }) {
   const hasChildren = node.children.length > 0
   return (
@@ -1198,6 +1258,8 @@ function BucketTreeRows({
         showNoExpense={missingExpense(node.bucket)}
         amountsDifferTitle={amountsDifferTitle(node.bucket)}
         showFundedFromBonus={fundedFromBonus(node.bucket)}
+        quickAddDraft={quickAddDraft?.(node.bucket) ?? null}
+        onQuickAddEstimate={onQuickAddEstimate}
       />
       {hasChildren && expanded
         ? node.children.map((child) => (
@@ -1217,6 +1279,8 @@ function BucketTreeRows({
                 showNoExpense={missingExpense(child)}
                 amountsDifferTitle={amountsDifferTitle(child)}
                 showFundedFromBonus={fundedFromBonus(child)}
+                quickAddDraft={quickAddDraft?.(child) ?? null}
+                onQuickAddEstimate={onQuickAddEstimate}
               />
             </div>
           ))
@@ -1243,6 +1307,8 @@ function BucketListRow({
   showNoExpense = false,
   amountsDifferTitle = null,
   showFundedFromBonus = false,
+  quickAddDraft = null,
+  onQuickAddEstimate,
 }: {
   bucket: BucketWithBalance
   indent: number
@@ -1261,6 +1327,8 @@ function BucketListRow({
   showNoExpense?: boolean
   amountsDifferTitle?: string | null
   showFundedFromBonus?: boolean
+  quickAddDraft?: EstimateQuickAddDraft | null
+  onQuickAddEstimate?: (draft: EstimateQuickAddDraft) => void
 }) {
   const isHighlighted = highlightId === bucket.id
   const isChild = indent > 0
@@ -1279,6 +1347,8 @@ function BucketListRow({
       showNoExpense={showNoExpense}
       amountsDifferTitle={amountsDifferTitle}
       showFundedFromBonus={showFundedFromBonus}
+      quickAddDraft={quickAddDraft}
+      onQuickAddEstimate={onQuickAddEstimate}
     />
   )
 
@@ -1345,6 +1415,8 @@ function BucketRowContent({
   showNoExpense = false,
   amountsDifferTitle = null,
   showFundedFromBonus = false,
+  quickAddDraft = null,
+  onQuickAddEstimate,
 }: {
   bucket: BucketWithBalance
   childCount?: number
@@ -1356,7 +1428,13 @@ function BucketRowContent({
   showNoExpense?: boolean
   amountsDifferTitle?: string | null
   showFundedFromBonus?: boolean
+  quickAddDraft?: EstimateQuickAddDraft | null
+  onQuickAddEstimate?: (draft: EstimateQuickAddDraft) => void
 }) {
+  const quickAddLabel =
+    quickAddDraft?.type === 'transfer'
+      ? 'Add Transfer Estimate'
+      : 'Add Expense Estimate'
   return (
     <>
       {expandable && onToggleExpand ? (
@@ -1410,6 +1488,20 @@ function BucketRowContent({
           </p>
         ) : null}
       </div>
+      {quickAddDraft && onQuickAddEstimate ? (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            onQuickAddEstimate(quickAddDraft)
+          }}
+          className="shrink-0 self-center rounded-lg px-1 text-base leading-none"
+          aria-label={quickAddLabel}
+          title={quickAddLabel}
+        >
+          {ActionEmoji.add}
+        </button>
+      ) : null}
     </>
   )
 }

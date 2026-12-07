@@ -43,8 +43,8 @@ export function useBuckets(options?: { includeInactive?: boolean }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const reload = useCallback(async () => {
-    setLoading(true)
+  const reload = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) setLoading(true)
     setError(null)
     try {
       await ensureSystemBuckets()
@@ -66,8 +66,10 @@ export function useBuckets(options?: { includeInactive?: boolean }) {
       setBuckets(bucketRows)
       setMovements(transferRows)
     } catch (err) {
-      setBuckets([])
-      setMovements([])
+      if (!options?.silent) {
+        setBuckets([])
+        setMovements([])
+      }
       const message =
         err instanceof Error ? err.message : 'Failed to load buckets'
       if (isMissingBucketsSchema(message)) {
@@ -76,7 +78,7 @@ export function useBuckets(options?: { includeInactive?: boolean }) {
         setError(message)
       }
     } finally {
-      setLoading(false)
+      if (!options?.silent) setLoading(false)
     }
   }, [includeInactive])
 

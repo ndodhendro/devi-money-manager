@@ -1,6 +1,6 @@
 import { clampIntervalEvery, type RecurringBill } from './recurringBillsApi'
 
-/** Fields needed to turn a Monthly Estimate line into a yearly rate. */
+/** Fields needed to turn a Cashflow Estimate line into a yearly rate. */
 export type EstimateRateBill = Pick<
   RecurringBill,
   'amount' | 'is_recurring' | 'interval_unit' | 'interval_months'

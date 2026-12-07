@@ -116,7 +116,7 @@ function skipDueItemAsPlanned(
 }
 
 /**
- * Outflows outside non-recurring Monthly Estimate coverage (Main/checking):
+ * Outflows outside non-recurring Cashflow Estimate coverage (Main/checking):
  * expenses plus Quick Add transfers into sinking funds.
  * Due-item checks on Planned cash lines are excluded; sinking-linked
  * categories count as unplanned (those envelopes already hold the budget).
@@ -302,7 +302,7 @@ export function historyPlanKindByTxId(
 }
 
 /**
- * Wants outflows outside non-recurring Monthly Estimate coverage (Main/checking):
+ * Wants outflows outside non-recurring Cashflow Estimate coverage (Main/checking):
  * expenses plus Quick Add transfers into Wants sinking funds.
  * Due-item checks on Planned cash lines are excluded; sinking-linked
  * categories count as unplanned (those envelopes already hold the budget).
@@ -575,12 +575,15 @@ export function estimateSinkingExpenseCoverageKeys(
   buckets?: Iterable<BucketBudgetRef>,
 ): Set<string> {
   const keys = new Set<string>()
+  // Copy once. A Map iterator is spent after the first bill, which dropped
+  // every later sinking-fund estimate (Quick Add then showed Unplanned).
+  const bucketList = buckets ? [...buckets] : undefined
   for (const bill of bills) {
     if (!bill.is_active || bill.type !== 'expense' || !bill.category_id) {
       continue
     }
     if (bill.is_recurring) continue
-    if (!isSinkingFundedExpenseEstimate(bill, buckets)) continue
+    if (!isSinkingFundedExpenseEstimate(bill, bucketList)) continue
     keys.add(bill.category_id)
     for (const cat of categoriesById.values()) {
       if (cat.parent_id === bill.category_id) keys.add(cat.id)
@@ -611,7 +614,7 @@ export interface BudgetTrackProgress {
    */
   upcoming: number
   /**
-   * Remaining room on non-recurring Monthly Estimate lines (no checklist
+   * Remaining room on non-recurring Cashflow Estimate lines (no checklist
    * date). 0 on Buffer / Guilt-Free.
    */
   unscheduled: number

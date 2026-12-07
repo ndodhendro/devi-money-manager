@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { BucketManagePanel } from '../../components/BucketManagePanel'
 import { SettingsSubPage } from '../../components/SettingsSubPage'
 import { dismissNumericKeyboard } from '../../lib/keyboardFocus'
+import { readBucketQuickAddReturnId } from '../../lib/estimateQuickAdd'
 import { SettingsIcon } from '../../lib/settingsSections'
 
 export function SettingsBuckets() {
@@ -72,6 +73,9 @@ export function SettingsBuckets() {
         backToListRef={backToListRef}
         routeEditId={editId}
         routeWantForm={inForm}
+        highlightBucketId={
+          inForm ? null : readBucketQuickAddReturnId(location.state)
+        }
       />
     </SettingsSubPage>
   )

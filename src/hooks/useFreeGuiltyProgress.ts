@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useBuckets } from './useBuckets'
 import { useCategories } from './useCategories'
 import { usePyfSettings } from './usePyfSettings'
@@ -47,11 +47,13 @@ export function useFreeGuiltyProgress(
   loading: boolean
   error: string | null
   available: boolean
+  reload: () => void
 } {
   const {
     settings,
     loading: planLoading,
     error: planError,
+    reload: reloadPlan,
   } = usePyfSettings()
   const {
     bills,
@@ -63,11 +65,13 @@ export function useFreeGuiltyProgress(
     loading: billsLoading,
     available: billsAvailable,
     error: billsError,
+    reload: reloadBills,
   } = useRecurringBills(yearMonth)
   const {
     byId: categoriesById,
     loading: categoriesLoading,
     error: categoriesError,
+    reload: reloadCategories,
   } = useCategories('expense', { includeInactive: true })
   const {
     buckets,
@@ -75,31 +79,50 @@ export function useFreeGuiltyProgress(
     sinkingBorrowByTxId,
     loading: bucketsLoading,
     error: bucketsError,
+    reload: reloadBuckets,
   } = useBuckets({ includeInactive: true })
 
   const [openingCarry, setOpeningCarry] = useState({
     openingBufferCarry: 0,
     openingGuiltFreeCarry: 0,
   })
+  const carryReq = useRef(0)
 
-  useEffect(() => {
-    let cancelled = false
-    void fetchOpeningCarryForMonth(yearMonth)
-      .then((carry) => {
-        if (!cancelled) setOpeningCarry(carry)
+  const loadOpeningCarry = useCallback(async () => {
+    const req = ++carryReq.current
+    try {
+      const carry = await fetchOpeningCarryForMonth(yearMonth)
+      if (req !== carryReq.current) return
+      setOpeningCarry(carry)
+    } catch {
+      if (req !== carryReq.current) return
+      setOpeningCarry({
+        openingBufferCarry: 0,
+        openingGuiltFreeCarry: 0,
       })
-      .catch(() => {
-        if (!cancelled) {
-          setOpeningCarry({
-            openingBufferCarry: 0,
-            openingGuiltFreeCarry: 0,
-          })
-        }
-      })
-    return () => {
-      cancelled = true
     }
   }, [yearMonth])
+
+  useEffect(() => {
+    void loadOpeningCarry()
+    return () => {
+      carryReq.current += 1
+    }
+  }, [loadOpeningCarry])
+
+  const reload = useCallback(() => {
+    void reloadPlan({ silent: true })
+    void reloadBills({ silent: true })
+    void reloadCategories()
+    void reloadBuckets({ silent: true })
+    void loadOpeningCarry()
+  }, [
+    reloadPlan,
+    reloadBills,
+    reloadCategories,
+    reloadBuckets,
+    loadOpeningCarry,
+  ])
 
   const incomeParts = useMemo(
     () => sumMonthIncomeParts(transactions),
@@ -260,5 +283,6 @@ export function useFreeGuiltyProgress(
     loading,
     error,
     available: billsAvailable,
+    reload,
   }
 }

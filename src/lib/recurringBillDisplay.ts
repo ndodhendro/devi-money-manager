@@ -148,7 +148,7 @@ function intervalSortRank(bill: RecurringBill): number {
 }
 
 /**
- * Shared row order for Settings Monthly Estimates and Plan Due Checklist
+ * Shared row order for Settings Cashflow Estimates and Plan Due Checklist
  * (within the same date / day group):
  * 1. type — income → transfer → expense
  * 2. interval — shortest recurring first
@@ -231,7 +231,7 @@ export type RecurringBillSettingsGroup = {
 }
 
 /**
- * Settings Monthly Estimates groups: Estimates (non-recurring) first,
+ * Settings Cashflow Estimates groups: Estimates (non-recurring) first,
  * then Day N with due day descending. `bills` should already be sorted.
  */
 export function groupRecurringBillsForSettings(
@@ -274,7 +274,7 @@ export type RecurringChecklistOccurrence = {
 
 /**
  * Plan checklist: status-ready order, then occurred-on descending,
- * then the same within-day order as Monthly Estimates
+ * then the same within-day order as Cashflow Estimates
  * (`compareRecurringBillsWithinDay` — pass bucketsById for plan-tag parity).
  */
 export function sortRecurringOccurrencesForChecklist(

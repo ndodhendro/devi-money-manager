@@ -950,7 +950,7 @@ export function PlanMonthlyProgress() {
 
                 {!showEstimates && !showPyf && (
                   <p className="rounded-xl bg-white p-3 text-sm text-neutral-500 shadow-sm dark:bg-neutral-800 dark:text-neutral-400">
-                    Add spending estimates in Settings → Monthly Estimates.
+                    Add spending estimates in Settings → Cashflow Estimates.
                     Funding transfers are under Pay Yourself First.
                   </p>
                 )}

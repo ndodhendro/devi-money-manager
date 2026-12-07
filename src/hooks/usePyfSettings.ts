@@ -11,17 +11,17 @@ export function usePyfSettings() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const reload = useCallback(async () => {
-    setLoading(true)
+  const reload = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) setLoading(true)
     setError(null)
     try {
       const row = await getPyfSettings()
       setSettings(row)
     } catch (err) {
-      setSettings(null)
+      if (!options?.silent) setSettings(null)
       setError(err instanceof Error ? err.message : 'Failed to load money plan')
     } finally {
-      setLoading(false)
+      if (!options?.silent) setLoading(false)
     }
   }, [])
 
