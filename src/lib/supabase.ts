@@ -11,7 +11,7 @@ function readEnv(value: string | undefined): string {
 // Blank counts as missing. GitHub Actions injects an empty string when a
 // secret is unset, and `??` would keep that "" and crash createClient
 // before React renders (black screen on GitHub Pages).
-const supabaseUrl = readEnv(
+export const supabaseUrl = readEnv(
   viteEnv?.VITE_SUPABASE_URL ?? nodeEnv?.VITE_SUPABASE_URL,
 )
 const supabasePublishableKey = readEnv(
