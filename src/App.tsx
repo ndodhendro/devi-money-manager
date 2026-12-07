@@ -11,6 +11,7 @@ import { BottomNav } from './components/BottomNav'
 import { UpdateRequired } from './components/UpdateRequired'
 import { useBackButtonTrap } from './hooks/useBackButton'
 import { isDeviceUnlocked } from './lib/deviceUnlock'
+import { isSupabaseConfigured } from './lib/supabase'
 import { MONTH_BUDGET_DETAIL_ROUTE } from './lib/monthBudgetDetail'
 import { getStoredProfile } from './lib/profile'
 import { History } from './screens/History'
@@ -35,6 +36,10 @@ function App() {
   const [unlocked, setUnlocked] = useState(() => isDeviceUnlocked())
   const [hasProfile, setHasProfile] = useState(() => Boolean(getStoredProfile()))
 
+  if (!isSupabaseConfigured) {
+    return <SetupRequired />
+  }
+
   return (
     <>
       <UpdateRequired />
@@ -48,6 +53,18 @@ function App() {
         </HashRouter>
       )}
     </>
+  )
+}
+
+function SetupRequired() {
+  return (
+    <div className="flex min-h-dvh flex-col items-center justify-center bg-neutral-950 px-6 text-center">
+      <h1 className="text-xl font-semibold text-neutral-50">Setup Required</h1>
+      <p className="mt-3 max-w-sm text-sm text-neutral-400">
+        This build has no database connection. Add VITE_SUPABASE_URL and
+        VITE_SUPABASE_PUBLISHABLE_KEY as GitHub Actions secrets, then redeploy.
+      </p>
+    </div>
   )
 }
 
