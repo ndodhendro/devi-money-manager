@@ -22,11 +22,11 @@ export function ProfilePicker({ onPicked }: ProfilePickerProps) {
       <div className="text-center">
         <img
           src={APP_LOGO_URL}
-          alt="Ndod Budget"
+          alt="Devi Budget"
           className="mx-auto h-[144px] w-[144px] object-contain"
         />
         <h1 className="mt-3 text-xl font-semibold text-neutral-900 dark:text-neutral-50">
-          Ndod Budget
+          Devi Budget
         </h1>
         <p className="mt-1 text-sm text-neutral-500">
           Who uses this phone?

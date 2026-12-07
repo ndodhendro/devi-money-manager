@@ -34,7 +34,7 @@ export function UpdateRequired() {
           id="update-required-desc"
           className="mt-2 text-sm text-neutral-500 dark:text-neutral-400"
         >
-          A new version of Ndod Budget is available. Reload to continue.
+          A new version of Devi Budget is available. Reload to continue.
         </p>
         <button
           type="button"
